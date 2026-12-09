@@ -25,7 +25,7 @@ const io = new SocketIOServer(httpServer, {
   },
   transports: ['websocket', 'polling'],
   pingInterval: 10000,
-  pingTimeout: 5000
+  pingTimeout: 20000
 });
 
 function detectLocalLanIp() {
@@ -161,9 +161,14 @@ io.on('connection', (socket) => {
     let code = '';
 
     if (requestedCode && requestedCode.length === 4) {
+      code = requestedCode;
       const existing = rooms.get(requestedCode);
-      if (!existing || !existing.hostSocketId || existing.hostSocketId === socket.id) {
-        code = requestedCode;
+      if (existing && existing.hostSocketId && existing.hostSocketId !== socket.id) {
+        const oldHostSocket = io.sockets.sockets.get(existing.hostSocketId);
+        if (oldHostSocket) {
+          oldHostSocket.leave(`room:${requestedCode}`);
+        }
+        socketToRoom.delete(existing.hostSocketId);
       }
     }
 

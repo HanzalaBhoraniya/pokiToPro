@@ -4,7 +4,7 @@
  * and Top-Frame Content Script (content-top.js).
  */
 const POKI_PRO_CONFIG = {
-  SERVER_URL: 'http://localhost:3000'
+  SERVER_URL: 'https://pokitopro.onrender.com'
 };
 
 if (typeof globalThis !== 'undefined') {

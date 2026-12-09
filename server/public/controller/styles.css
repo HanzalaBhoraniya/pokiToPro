@@ -648,6 +648,7 @@ body {
   color: #FFFFFF;
 }
 
+.gyro-sens-btn,
 .gyro-recenter-btn {
   display: inline-flex;
   align-items: center;
@@ -667,6 +668,12 @@ body {
   box-shadow: 0 0 14px rgba(0, 229, 255, 0.2);
 }
 
+.gyro-sens-btn {
+  background: rgba(0, 229, 255, 0.14);
+  border-color: rgba(0, 229, 255, 0.65);
+}
+
+.gyro-sens-btn:active,
 .gyro-recenter-btn:active {
   background: var(--accent-cyan);
   color: #09090B;

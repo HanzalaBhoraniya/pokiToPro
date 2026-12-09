@@ -10,7 +10,8 @@
     'http://localhost:3000';
 
   const STUN_CONFIG = {
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    iceCandidatePoolSize: 4
   };
   const P2P_FALLBACK_TIMEOUT_MS = 2500;
 
@@ -19,6 +20,16 @@
   let controllerConnected = false;
   let transportMode = 'waking'; // 'waking' | 'ready' | 'p2p' | 'relay'
   let rttMs = null;
+
+  function recordRttSample(sampleMs) {
+    const clamped = Math.max(1, Math.round(sampleMs));
+    if (typeof rttMs === 'number') {
+      rttMs = Math.max(1, Math.round(rttMs * 0.6 + clamped * 0.4));
+    } else {
+      rttMs = clamped;
+    }
+    return rttMs;
+  }
 
   let pc = null;
   let dataChannel = null;
@@ -249,7 +260,7 @@
 
     socket.on('relay:pong', (payload = {}) => {
       if (payload && typeof payload.t0 === 'number') {
-        rttMs = Math.max(1, Math.round(performance.now() - payload.t0));
+        recordRttSample(performance.now() - payload.t0);
         broadcastTelemetry();
       }
     });
@@ -369,7 +380,7 @@
       }
 
       if (packet.type === 'pong' && typeof packet.t0 === 'number') {
-        rttMs = Math.max(1, Math.round(performance.now() - packet.t0));
+        recordRttSample(performance.now() - packet.t0);
         transportMode = 'p2p';
         broadcastTelemetry();
         return;
@@ -407,10 +418,18 @@
     pendingIceCandidates = [];
   }
 
+  // 20-second keepalive heartbeat to prevent Service Worker or Offscreen idle suspension
+  setInterval(() => {
+    chrome.runtime.sendMessage({ type: 'OFFSCREEN_KEEPALIVE' }).catch(() => {});
+  }, 20000);
+
   // Boot handshake with background.js
   chrome.runtime
     .sendMessage({ type: 'OFFSCREEN_READY' })
     .then((res) => {
+      if (res && typeof res.roomCode === 'string' && res.roomCode.length === 4 && res.roomCode !== '----') {
+        roomCode = res.roomCode;
+      }
       if (res && res.state) {
         const nextGame =
           'game' in res.state ? res.state.game : currentHostState.game;

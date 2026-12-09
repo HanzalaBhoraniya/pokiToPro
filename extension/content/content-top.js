@@ -427,18 +427,30 @@
 
     document.body.appendChild(root);
 
-    // One-click Fullscreen & Audio unlock gate
+    // One-click Fullscreen & Audio unlock gate (uses persistent chrome.windows.update fullscreen
+    // via background.js so navigating between Lobby and Game never exits fullscreen)
     const unlockGate = document.getElementById('p2p-unlock-gate');
+    const isAlreadyFullscreen =
+      Boolean(sessionTelemetry.tvFullscreenActive) ||
+      window.innerHeight >= window.screen.height - 4;
+    if (unlockGate && isAlreadyFullscreen) {
+      unlockGate.style.display = 'none';
+    }
+
     const handleUnlockClick = () => {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      }
+      chrome.runtime.sendMessage({ type: 'ENTER_TV_FULLSCREEN' }, () => {
+        if (chrome.runtime.lastError && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      });
       if (unlockGate) {
         unlockGate.style.display = 'none';
       }
       window.removeEventListener('click', handleUnlockClick);
     };
-    window.addEventListener('click', handleUnlockClick, { once: true });
+    if (!isAlreadyFullscreen) {
+      window.addEventListener('click', handleUnlockClick, { once: true });
+    }
 
     resolveSmartWifiControllerBaseUrl();
     renderPairingDock();

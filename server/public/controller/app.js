@@ -3,7 +3,7 @@
  * Supports:
  * - View A: Smart TV Lobby Remote (280px D-Pad + 104px OK / PLAY)
  * - View B1: Portrait Swipe-4Way Arena (Subway Surfers, Temple Run 2, Tomb of the Mask)
- * - View B2: Portrait In-Game Arcade D-Pad with discrete or holdMode keyDown/keyUp (Crossy Road, Stickman Hook, Jetpack Joyride, Geometry Dash)
+ * - View B2: Portrait In-Game Arcade D-Pad with discrete or holdMode keyDown/keyUp (Crossy Road, Stickman Hook, Jetpack Joyride, Neon Challenge Legends)
  * - View B3: Landscape Gyro Racing-Wheel Cockpit (Tunnel Rush — 844x390 2-row layout)
  */
 (function () {
@@ -113,6 +113,7 @@
 
   // Landscape Gyro Cockpit elements
   const gyroGameTitle = document.getElementById('gyro-game-title');
+  const btnGyroSens = document.getElementById('btn-gyro-sens');
   const btnGyroRecenter = document.getElementById('btn-gyro-recenter');
   const btnGyroPause = document.getElementById('btn-gyro-pause');
   const btnGyroMute = document.getElementById('btn-gyro-mute');
@@ -129,6 +130,25 @@
   // --------------------------------------------------------------------------
   // 3. Initialize Transport & Gyro Engine
   // --------------------------------------------------------------------------
+  const SENSITIVITY_STEPS = [1.2, 1.6, 2.0, 2.5, 3.0];
+  const SENS_STORAGE_KEY = 'p2p_gyro_sens';
+
+  function loadSavedSensitivity() {
+    try {
+      const raw = parseFloat(localStorage.getItem(SENS_STORAGE_KEY) || '');
+      if (SENSITIVITY_STEPS.includes(raw)) {
+        return raw;
+      }
+    } catch (_e) {}
+    return null;
+  }
+
+  function saveSensitivity(val) {
+    try {
+      localStorage.setItem(SENS_STORAGE_KEY, String(val));
+    } catch (_e) {}
+  }
+
   const BASE_ACTIVE_CONFIG = {
     id: 'subway-surfers',
     title: 'SUBWAY SURFERS',
@@ -136,8 +156,9 @@
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
     holdMode: false,
-    deadzoneDeg: 5,
-    maxSteerDeg: 28,
+    deadzoneDeg: 2.5,
+    maxSteerDeg: 18,
+    sensitivity: 2.0,
     startTap: { x: 0.50, y: 0.75 },
     keys: {
       up: 'ArrowUp',
@@ -176,8 +197,9 @@
       id: 'tunnel-rush',
       title: 'Tunnel Rush',
       controllerType: 'gyro-steer',
-      deadzoneDeg: 5,
-      maxSteerDeg: 28,
+      deadzoneDeg: 2.5,
+      maxSteerDeg: 18,
+      sensitivity: 2.0,
       startTap: { x: 0.50, y: 0.72 },
       keys: { left: 'ArrowLeft', right: 'ArrowRight', boost: 'Space' }
     }
@@ -199,7 +221,7 @@
     onSendKey: (packet) => {
       transport.sendInput(packet);
     },
-    onSteerUpdate: ({ angleDeg, visualAngleDeg, direction }) => {
+    onSteerUpdate: ({ angleDeg, visualAngleDeg, direction, sensitivity }) => {
       if (gyroHorizonRotor) {
         gyroHorizonRotor.style.transform = `rotate(${visualAngleDeg}deg)`;
       }
@@ -213,8 +235,20 @@
       if (gyroIndRight) {
         gyroIndRight.classList.toggle('is-active', direction === 'RIGHT');
       }
+      if (btnGyroSens && typeof sensitivity === 'number') {
+        btnGyroSens.textContent = `SENS: ${sensitivity.toFixed(1)}x`;
+      }
     }
   });
+
+  // Apply persisted sensitivity preference from localStorage on startup
+  const initialSavedSens = loadSavedSensitivity();
+  if (initialSavedSens !== null) {
+    gyroEngine.setSensitivity(initialSavedSens);
+    if (btnGyroSens) {
+      btnGyroSens.textContent = `SENS: ${initialSavedSens.toFixed(1)}x`;
+    }
+  }
 
   function handlePairingStatus(status) {
     if (status.roomCode) {
@@ -281,8 +315,9 @@
         swipeThresholdPx: Number(state.game.swipeThresholdPx) || 28,
         doubleTapKey: state.game.doubleTapKey || 'Space',
         holdMode: Boolean(state.game.holdMode),
-        deadzoneDeg: Number(state.game.deadzoneDeg) || 5,
-        maxSteerDeg: Number(state.game.maxSteerDeg) || 28,
+        deadzoneDeg: Number(state.game.deadzoneDeg) || 2.5,
+        maxSteerDeg: Number(state.game.maxSteerDeg) || 18,
+        sensitivity: Number(state.game.sensitivity) || 2.0,
         startTap: {
           ...BASE_ACTIVE_CONFIG.startTap,
           ...(state.game.startTap || {})
@@ -301,6 +336,9 @@
           activeConfig.keys.up === 'Space' ? 'JUMP / HOOK' : 'UP';
       }
       gyroEngine.configure(activeConfig);
+      if (btnGyroSens) {
+        btnGyroSens.textContent = `SENS: ${gyroEngine.sensitivity.toFixed(1)}x`;
+      }
     }
 
     if (typeof state.muted === 'boolean') {
@@ -570,8 +608,8 @@
 
   /**
    * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/lostpointercapture
-   * when holdMode is true (or discrete key when holdMode is false), using pointer capture so multi-touch
-   * or slight finger drift never drops an active hold prematurely.
+   * when holdMode is true (or discrete key when holdMode is false), using pointer capture and source
+   * deduplication so identical consecutive keyDown packets are never sent twice before a keyUp.
    */
   function bindHoldableKeyButton(element, resolveKeyFn, forceHoldMode = null) {
     if (!element) return;
@@ -597,6 +635,9 @@
       const useHold = forceHoldMode !== null ? forceHoldMode : Boolean(activeConfig.holdMode);
 
       if (useHold) {
+        if (isHolding && activeKey === targetKey) {
+          return;
+        }
         isHolding = true;
         activeKey = targetKey;
         transport.sendInput({ type: 'keyDown', key: targetKey });
@@ -659,8 +700,21 @@
   );
 
   // --------------------------------------------------------------------------
-  // 7. View B3 — Landscape Gyro Cockpit Controls (RECENTER, iOS Permission, Dial Drag)
+  // 7. View B3 — Landscape Gyro Cockpit Controls (SENS Quick-Cycle, RECENTER, iOS Permission, Dial Drag)
   // --------------------------------------------------------------------------
+  if (btnGyroSens) {
+    btnGyroSens.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pulseHaptic(20);
+      const current = Number(gyroEngine.sensitivity) || 2.0;
+      const idx = SENSITIVITY_STEPS.findIndex((s) => Math.abs(s - current) < 0.05);
+      const nextSens = SENSITIVITY_STEPS[(idx + 1) % SENSITIVITY_STEPS.length];
+      gyroEngine.setSensitivity(nextSens);
+      saveSensitivity(nextSens);
+      btnGyroSens.textContent = `SENS: ${nextSens.toFixed(1)}x`;
+    });
+  }
+
   if (btnGyroRecenter) {
     btnGyroRecenter.addEventListener('pointerdown', (e) => {
       e.preventDefault();

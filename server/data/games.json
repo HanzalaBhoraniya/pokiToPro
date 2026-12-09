@@ -26,8 +26,9 @@
     "title": "Tunnel Rush",
     "url": "https://poki.com/en/g/tunnel-rush",
     "controllerType": "gyro-steer",
-    "deadzoneDeg": 5,
-    "maxSteerDeg": 28,
+    "deadzoneDeg": 2.5,
+    "maxSteerDeg": 18,
+    "sensitivity": 2.0,
     "startTap": {
       "x": 0.50,
       "y": 0.72
@@ -146,15 +147,15 @@
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/d2b5da31e11a0836062371981e062103.png"
   },
   {
-    "id": "geometry-dash",
-    "slug": "geometry-dash",
-    "title": "Geometry Dash",
-    "url": "https://poki.com/en/g/geometry-dash",
+    "id": "neon-challenge-legends",
+    "slug": "neon-challenge-legends",
+    "title": "Neon Challenge Legends",
+    "url": "https://poki.com/en/g/neon-challenge-legends",
     "controllerType": "dpad",
     "holdMode": true,
     "startTap": {
       "x": 0.50,
-      "y": 0.65
+      "y": 0.72
     },
     "keys": {
       "up": "Space",
@@ -164,6 +165,6 @@
       "action": "Space"
     },
     "category": "Rhythm Platformer",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/133b419b-28a4-4a53-b044-f1c8f92e418f.png"
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/neon-challenge-legends.png"
   }
 ]

@@ -21,7 +21,9 @@ let hostSessionState = {
   rttMs: null,
   mode: 'lobby', // 'lobby' | 'playing'
   muted: false,
-  game: null
+  game: null,
+  lobbyUrl: 'https://poki.com/',
+  tvFullscreenActive: false
 };
 
 const sessionStore =
@@ -48,6 +50,24 @@ async function restoreSessionState() {
         ...hostSessionState,
         ...data.hostSessionState
       };
+    }
+  } catch (_e) {}
+}
+
+/**
+ * Put the browser window hosting targetTabId into persistent OS-level fullscreen
+ * via chrome.windows.update({ state: 'fullscreen' }). Unlike DOM element
+ * requestFullscreen(), window-level fullscreen NEVER exits when navigating
+ * between poki.com and poki.com/en/g/*.
+ */
+async function ensureWindowFullscreen(targetTabId = lockedTabId) {
+  if (!targetTabId) return;
+  try {
+    const tab = await chrome.tabs.get(targetTabId);
+    if (tab && typeof tab.windowId === 'number') {
+      hostSessionState.tvFullscreenActive = true;
+      persistSessionState();
+      await chrome.windows.update(tab.windowId, { state: 'fullscreen' });
     }
   } catch (_e) {}
 }
@@ -144,9 +164,11 @@ async function ensureOffscreenDocument() {
       return;
     }
 
+    // Include 'BLOBS' alongside 'WEB_RTC' so Chromium does not terminate the offscreen
+    // document after the 30-second WEB_RTC-only lifetime limit.
     creatingOffscreenPromise = chrome.offscreen.createDocument({
       url: OFFSCREEN_URL,
-      reasons: ['WEB_RTC'],
+      reasons: ['WEB_RTC', 'BLOBS'],
       justification:
         'Persistent WebRTC P2P data channel and Socket.IO signaling across Poki.com page navigations'
     });
@@ -245,7 +267,12 @@ chrome.action.onClicked.addListener(async (tab) => {
     await persistSessionState();
     await ensureOffscreenDocument();
   } else {
+    hostSessionState.tvFullscreenActive = false;
+    await persistSessionState();
     sendReleaseAllToLockedTab(tab.id);
+    if (typeof tab.windowId === 'number') {
+      chrome.windows.update(tab.windowId, { state: 'maximized' }).catch(() => {});
+    }
   }
 
   chrome.tabs.reload(tab.id);
@@ -256,6 +283,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await initReadyPromise;
   if (tabId === lockedTabId) {
     lockedTabId = null;
+    hostSessionState.tvFullscreenActive = false;
     updateOffscreenState({ mode: 'lobby', game: null });
     await persistSessionState();
   }
@@ -293,6 +321,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     }
 
     const playing = isPokiGameUrl(currentUrl);
+    if (!playing) {
+      hostSessionState.lobbyUrl = currentUrl;
+    }
+
+    // Re-assert window fullscreen if TV Fullscreen mode is active
+    if (hostSessionState.tvFullscreenActive && typeof tab.windowId === 'number') {
+      chrome.windows.update(tab.windowId, { state: 'fullscreen' }).catch(() => {});
+    }
+
     const nextMode = playing ? 'playing' : 'lobby';
     const nextGame = playing ? hostSessionState.game : null;
     if (hostSessionState.mode !== nextMode) {
@@ -332,6 +369,9 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
   lockedTabId = senderTabId;
   const effectiveUrl = (senderTab && senderTab.url) || msgUrl || '';
   const inGame = isPokiGameUrl(effectiveUrl);
+  if (!inGame && isPokiUrl(effectiveUrl)) {
+    hostSessionState.lobbyUrl = effectiveUrl;
+  }
   hostSessionState.mode = inGame ? 'playing' : 'lobby';
   if (!inGame) {
     hostSessionState.game = null;
@@ -364,6 +404,22 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
 
+  // Keepalive ping from offscreen.js to keep Service Worker & offscreen active
+  if (msg.type === 'OFFSCREEN_KEEPALIVE') {
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  // Content script requesting persistent OS-level TV Window Fullscreen
+  if (msg.type === 'ENTER_TV_FULLSCREEN') {
+    initReadyPromise.then(async () => {
+      const targetTabId = (sender.tab && sender.tab.id) || lockedTabId;
+      await ensureWindowFullscreen(targetTabId);
+      sendResponse({ ok: true, tvFullscreenActive: true });
+    });
+    return true;
+  }
+
   // A. Content script registering & checking Single-Tab Lock
   if (msg.type === 'REGISTER_POKI_TAB') {
     initReadyPromise.then(() => {
@@ -395,13 +451,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  // B. Offscreen document requesting current state on boot
+  // B. Offscreen document requesting current state & persisted roomCode on boot
   if (msg.type === 'OFFSCREEN_READY') {
     initReadyPromise.then(() => {
       sendResponse({
         serverUrl:
           (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
           'http://localhost:3000',
+        roomCode:
+          hostSessionState.roomCode && hostSessionState.roomCode !== '----'
+            ? hostSessionState.roomCode
+            : '',
         state: {
           mode: hostSessionState.mode,
           muted: hostSessionState.muted,
@@ -438,7 +498,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // D. Content script launching a game from the TV Lobby
   if (msg.type === 'LAUNCH_GAME') {
-    initReadyPromise.then(() => {
+    initReadyPromise.then(async () => {
       const game = msg.game;
       const targetTabId = lockedTabId || (sender.tab && sender.tab.id);
       if (game && game.url && targetTabId) {
@@ -449,7 +509,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           mode: 'playing',
           game
         });
-        chrome.tabs.update(targetTabId, { url: game.url });
+        await ensureWindowFullscreen(targetTabId);
+        await chrome.tabs.update(targetTabId, { url: game.url });
       }
       sendResponse({ ok: true });
     });
@@ -509,7 +570,9 @@ async function handleControllerInputPacket(packet) {
       hostSessionState.mode = 'lobby';
       hostSessionState.game = null;
       updateOffscreenState({ mode: 'lobby', game: null });
-      chrome.tabs.update(lockedTabId, { url: 'https://poki.com/' }).catch(() => {});
+      await ensureWindowFullscreen(lockedTabId);
+      const targetLobbyUrl = hostSessionState.lobbyUrl || 'https://poki.com/';
+      chrome.tabs.update(lockedTabId, { url: targetLobbyUrl }).catch(() => {});
       return;
     }
 
