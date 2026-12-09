@@ -1043,8 +1043,37 @@
   }
 
   // --------------------------------------------------------------------------
-  // 5. View A — Smart TV Navigation Remote (D-Pad + OK / PLAY)
+  // 5. View A — Smart TV Navigation Remote (D-Pad + Swipe + OK / PLAY)
   // --------------------------------------------------------------------------
+  const lastInputReadoutEl = document.getElementById('last-input-readout');
+  const lobbyStageEl = document.querySelector('#view-lobby .lobby-stage');
+  const lobbyDpadButtons = {
+    UP: document.getElementById('dpad-up'),
+    DOWN: document.getElementById('dpad-down'),
+    LEFT: document.getElementById('dpad-left'),
+    RIGHT: document.getElementById('dpad-right'),
+    OK: document.getElementById('dpad-ok')
+  };
+
+  function triggerLobbyNavAction(navAction) {
+    requestScreenWakeLock();
+    pulseHaptic(25);
+    transport.sendInput({ type: 'nav', action: navAction });
+
+    if (lastInputReadoutEl) {
+      lastInputReadoutEl.textContent =
+        navAction === 'OK'
+          ? 'LAUNCHING SELECTED GAME...'
+          : `TV NAV • ${navAction} • TAP OK TO LAUNCH`;
+    }
+
+    if (navAction === 'OK' && transport.isDemoMode) {
+      setTimeout(() => {
+        launchDemoPreset('swipe');
+      }, 140);
+    }
+  }
+
   function bindLobbyDpadButton(element, navAction) {
     if (!element) return;
     let activePtrId = null;
@@ -1055,16 +1084,8 @@
         element.setPointerCapture(e.pointerId);
       } catch (_e) {}
       activePtrId = e.pointerId;
-      requestScreenWakeLock();
       element.classList.add('is-pressed');
-      pulseHaptic(25);
-      transport.sendInput({ type: 'nav', action: navAction });
-
-      if (navAction === 'OK' && transport.isDemoMode) {
-        setTimeout(() => {
-          launchDemoPreset('swipe');
-        }, 140);
-      }
+      triggerLobbyNavAction(navAction);
     });
 
     const clearPress = (e) => {
@@ -1079,11 +1100,58 @@
     element.addEventListener('lostpointercapture', clearPress);
   }
 
-  bindLobbyDpadButton(document.getElementById('dpad-up'), 'UP');
-  bindLobbyDpadButton(document.getElementById('dpad-down'), 'DOWN');
-  bindLobbyDpadButton(document.getElementById('dpad-left'), 'LEFT');
-  bindLobbyDpadButton(document.getElementById('dpad-right'), 'RIGHT');
-  bindLobbyDpadButton(document.getElementById('dpad-ok'), 'OK');
+  bindLobbyDpadButton(lobbyDpadButtons.UP, 'UP');
+  bindLobbyDpadButton(lobbyDpadButtons.DOWN, 'DOWN');
+  bindLobbyDpadButton(lobbyDpadButtons.LEFT, 'LEFT');
+  bindLobbyDpadButton(lobbyDpadButtons.RIGHT, 'RIGHT');
+  bindLobbyDpadButton(lobbyDpadButtons.OK, 'OK');
+
+  // Also support swiping Up/Down/Left/Right anywhere on the Lobby stage to browse TV games
+  if (lobbyStageEl) {
+    let lobbyPtrId = null;
+    let lobbyStartX = 0;
+    let lobbyStartY = 0;
+    let lobbySwiped = false;
+
+    lobbyStageEl.addEventListener('pointerdown', (e) => {
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('button')) {
+        return;
+      }
+      lobbyPtrId = e.pointerId;
+      lobbyStartX = e.clientX;
+      lobbyStartY = e.clientY;
+      lobbySwiped = false;
+    });
+
+    lobbyStageEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== lobbyPtrId || lobbySwiped) return;
+      const dx = e.clientX - lobbyStartX;
+      const dy = e.clientY - lobbyStartY;
+      if (Math.hypot(dx, dy) >= 28) {
+        lobbySwiped = true;
+        let dir = 'RIGHT';
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          dir = dx > 0 ? 'RIGHT' : 'LEFT';
+        } else {
+          dir = dy > 0 ? 'DOWN' : 'UP';
+        }
+        const btn = lobbyDpadButtons[dir];
+        if (btn) {
+          btn.classList.add('is-pressed');
+          setTimeout(() => btn.classList.remove('is-pressed'), 160);
+        }
+        triggerLobbyNavAction(dir);
+      }
+    });
+
+    const clearLobbySwipe = (e) => {
+      if (e && e.pointerId !== undefined && e.pointerId !== lobbyPtrId) return;
+      lobbyPtrId = null;
+      lobbySwiped = false;
+    };
+    lobbyStageEl.addEventListener('pointerup', clearLobbySwipe);
+    lobbyStageEl.addEventListener('pointercancel', clearLobbySwipe);
+  }
 
   // --------------------------------------------------------------------------
   // 6. Shared Hardware Utility Strip & Hold-Safe Buttons (Portrait & Landscape)
@@ -1131,7 +1199,7 @@
     if (transport.isDemoMode) {
       transport.setDemoViewMode('lobby');
     } else {
-      syncUIWithState({ mode: 'lobby' });
+      transport._applyRemoteState({ mode: 'lobby', game: null });
     }
   }
 

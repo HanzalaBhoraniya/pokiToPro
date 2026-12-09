@@ -326,7 +326,8 @@ io.on('connection', (socket) => {
       io.to(room.hostSocketId).emit('controller:connected', {
         roomCode: code,
         code,
-        controllerId: socket.id
+        controllerId: socket.id,
+        hasOpenP2P: Boolean(payload && payload.hasOpenP2P)
       });
     }
   });

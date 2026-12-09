@@ -393,6 +393,10 @@
   }
 
   function mountLobbyUI() {
+    hideDisconnectCountdownBanner();
+    if (document.documentElement.getAttribute('data-poki-pro-mode') !== 'lobby') {
+      document.documentElement.setAttribute('data-poki-pro-mode', 'lobby');
+    }
     if (document.getElementById('poki-pro-tv-root')) return;
 
     const root = document.createElement('div');
@@ -592,7 +596,16 @@
   }
 
   function handleLobbyNavigation(action) {
-    if (!gamesCatalog.length) return;
+    if (!isGameStagePath(window.location.pathname) && !document.getElementById('poki-pro-tv-root')) {
+      mountLobbyUI();
+    }
+    if (!gamesCatalog.length) {
+      loadGamesCatalog();
+      return;
+    }
+    if (!document.querySelector('#p2p-couch-grid .p2p-game-card')) {
+      renderGameGrid();
+    }
     const cols = 4;
     const total = gamesCatalog.length;
     const act = String(action || '').toUpperCase();
@@ -688,6 +701,43 @@
     }, 4000);
   }
 
+  function hideDisconnectCountdownBanner() {
+    const existing = document.getElementById('poki-pro-disconnect-banner');
+    if (existing) {
+      existing.remove();
+    }
+  }
+
+  function updateDisconnectCountdownBanner(remainingSec) {
+    const sec = Math.max(0, Math.floor(Number(remainingSec) || 0));
+    const isStage =
+      isGameStagePath(window.location.pathname) ||
+      document.documentElement.getAttribute('data-poki-pro-mode') === 'stage';
+
+    if (sec <= 0 || !isStage) {
+      hideDisconnectCountdownBanner();
+      return;
+    }
+
+    let banner = document.getElementById('poki-pro-disconnect-banner');
+    if (!banner && document.body) {
+      banner = document.createElement('div');
+      banner.id = 'poki-pro-disconnect-banner';
+      banner.setAttribute('role', 'status');
+      banner.setAttribute('aria-live', 'polite');
+      banner.innerHTML = `
+        <span class="p2p-disconnect-dot"></span>
+        <span id="poki-pro-disconnect-text">Controller Disconnected • Closing game in ${sec}s...</span>
+      `;
+      document.body.appendChild(banner);
+    }
+
+    const textEl = document.getElementById('poki-pro-disconnect-text');
+    if (textEl) {
+      textEl.textContent = `Controller Disconnected • Closing game in ${sec}s...`;
+    }
+  }
+
   // --------------------------------------------------------------------------
   // Message Listener from background.js
   // --------------------------------------------------------------------------
@@ -699,8 +749,15 @@
         ...sessionTelemetry,
         ...msg.session
       };
+      if (sessionTelemetry.controllerConnected) {
+        hideDisconnectCountdownBanner();
+      }
       renderPairingDock();
       updateStagePill();
+    }
+
+    if (msg.type === 'DISCONNECT_COUNTDOWN') {
+      updateDisconnectCountdownBanner(msg.remainingSec);
     }
 
     if (msg.type === 'TV_LOBBY_NAV') {

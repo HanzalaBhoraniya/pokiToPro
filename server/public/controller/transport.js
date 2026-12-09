@@ -185,15 +185,17 @@
         if (document.visibilityState && document.visibilityState !== 'visible') return;
         if (!this.roomCode || this.roomCode.length !== 4) return;
 
+        const hasOpenP2P = Boolean(this.dataChannel && this.dataChannel.readyState === 'open');
         if (this.socket) {
           if (!this.socket.connected) {
             try {
               this.socket.connect();
             } catch (_e) {}
-          } else {
+          } else if (!this.isPaired || !hasOpenP2P) {
             this.socket.emit('controller:join-room', {
               roomCode: this.roomCode,
-              silentReconnect: true
+              silentReconnect: true,
+              hasOpenP2P
             });
           }
         }
@@ -206,7 +208,6 @@
         }
       });
       window.addEventListener('pageshow', handleResume);
-      window.addEventListener('focus', handleResume);
       window.addEventListener('online', handleResume);
     }
 
@@ -378,7 +379,11 @@
         return;
       }
 
-      this.socket.emit('controller:join-room', { roomCode: code }, (res = {}) => {
+      const hasOpenP2P = Boolean(this.dataChannel && this.dataChannel.readyState === 'open');
+      this.socket.emit(
+        'controller:join-room',
+        { roomCode: code, hasOpenP2P },
+        (res = {}) => {
         if (res && res.ok === false) {
           this.isPaired = false;
           this.onPairingStatus({
@@ -697,10 +702,10 @@
             encoded.bypassBackpressure
           );
           if (res.ok) {
-            // For critical control commands (HOME, PAUSE, MUTE), also send via Socket.IO relay
-            // as redundant belt-and-suspenders delivery (deduplicated on the PC host).
+            // For critical control commands (HOME, PAUSE, MUTE) and Lobby navigation (UP, DOWN, LEFT, RIGHT, OK),
+            // also send via Socket.IO relay as redundant belt-and-suspenders delivery (deduplicated on the PC host).
             if (
-              compactPacket.type === 'command' &&
+              (compactPacket.type === 'command' || compactPacket.type === 'nav') &&
               this.socket &&
               this.socket.connected &&
               this.isPaired &&

@@ -67,8 +67,13 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === 'poki-offscreen-fast') {
     offscreenPort = port;
     port.onMessage.addListener((msg) => {
-      if (msg && msg.type === 'CONTROLLER_INPUT' && msg.packet) {
+      if (!msg) return;
+      if (msg.type === 'CONTROLLER_INPUT' && msg.packet) {
         handleControllerInputPacket(msg.packet);
+      } else if (msg.type === 'CONTROLLER_CONNECTION_CHANGED') {
+        initReadyPromise.then(() => {
+          handleControllerConnectionChanged(Boolean(msg.connected));
+        });
       }
     });
     port.onDisconnect.addListener(() => {
@@ -359,10 +364,103 @@ chrome.action.onClicked.addListener(async (tab) => {
   chrome.tabs.reload(tab.id);
 });
 
+// ----------------------------------------------------------------------------
+// 4B. 15-Second Auto-Return to TV Lobby on Prolonged Controller Disconnect
+// ----------------------------------------------------------------------------
+const DISCONNECT_GRACE_SECONDS = 15;
+let disconnectGraceTimer = null;
+let disconnectRemainingSec = 0;
+
+function broadcastDisconnectCountdown(remainingSec, tabId = lockedTabId) {
+  if (tabId === null) return;
+  chrome.tabs
+    .sendMessage(tabId, {
+      type: 'DISCONNECT_COUNTDOWN',
+      remainingSec: Math.max(0, Math.floor(Number(remainingSec) || 0))
+    })
+    .catch(() => {});
+}
+
+function clearDisconnectGraceTimer(notifyTab = true) {
+  if (disconnectGraceTimer !== null) {
+    clearInterval(disconnectGraceTimer);
+    disconnectGraceTimer = null;
+  }
+  const hadActiveCountdown = disconnectRemainingSec > 0;
+  disconnectRemainingSec = 0;
+  if (notifyTab && (hadActiveCountdown || lockedTabId !== null)) {
+    broadcastDisconnectCountdown(0, lockedTabId);
+  }
+}
+
+function handleControllerConnectionChanged(connected) {
+  const isConnected = Boolean(connected);
+  hostSessionState.controllerConnected = isConnected;
+  persistSessionState();
+
+  if (lockedTabId !== null) {
+    chrome.tabs
+      .sendMessage(lockedTabId, {
+        type: 'TV_TELEMETRY_UPDATE',
+        session: hostSessionState
+      })
+      .catch(() => {});
+  }
+
+  // Cancel countdown immediately when controller reconnects
+  if (isConnected) {
+    clearDisconnectGraceTimer(true);
+    return;
+  }
+
+  // Start 15-second countdown if disconnected while a game is actively running
+  if (hostSessionState.mode === 'playing' && lockedTabId !== null) {
+    // Immediately release all held movement keys so no key gets stuck while offline
+    sendReleaseAllToLockedTab(lockedTabId);
+
+    if (disconnectGraceTimer !== null) {
+      return;
+    }
+
+    disconnectRemainingSec = DISCONNECT_GRACE_SECONDS;
+    broadcastDisconnectCountdown(disconnectRemainingSec, lockedTabId);
+
+    disconnectGraceTimer = setInterval(async () => {
+      if (
+        hostSessionState.controllerConnected ||
+        hostSessionState.mode !== 'playing' ||
+        lockedTabId === null
+      ) {
+        clearDisconnectGraceTimer(true);
+        return;
+      }
+
+      disconnectRemainingSec -= 1;
+
+      if (disconnectRemainingSec > 0) {
+        broadcastDisconnectCountdown(disconnectRemainingSec, lockedTabId);
+        return;
+      }
+
+      // 15-second countdown reached 0 while still disconnected in 'playing' mode:
+      // Release keys, reset state to lobby, and navigate PC screen back to https://poki.com/
+      const targetTabId = lockedTabId;
+      clearDisconnectGraceTimer(true);
+      sendReleaseAllToLockedTab(targetTabId);
+      hostSessionState.mode = 'lobby';
+      hostSessionState.game = null;
+      updateOffscreenState({ mode: 'lobby', game: null });
+      await ensureWindowFullscreen(targetTabId);
+      chrome.tabs.update(targetTabId, { url: 'https://poki.com/' }).catch(() => {});
+    }, 1000);
+  }
+}
+
 // Clean up Single-Tab Lock if the locked tab is closed
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await initReadyPromise;
   if (tabId === lockedTabId) {
+    clearDisconnectGraceTimer(false);
     lockedTabId = null;
     syncLockedFramePortReference();
     hostSessionState.tvFullscreenActive = false;
@@ -394,6 +492,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (!currentUrl) return;
 
     if (!isPokiUrl(currentUrl)) {
+      clearDisconnectGraceTimer(false);
       lockedTabId = null;
       syncLockedFramePortReference();
       updateOffscreenState({ mode: 'lobby', game: null });
@@ -403,6 +502,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
     const playing = isPokiGameUrl(currentUrl);
     if (!playing) {
+      clearDisconnectGraceTimer(true);
       hostSessionState.lobbyUrl = currentUrl;
     }
 
@@ -450,6 +550,7 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
   const effectiveUrl = (senderTab && senderTab.url) || msgUrl || '';
   const inGame = isPokiGameUrl(effectiveUrl);
   if (!inGame && isPokiUrl(effectiveUrl)) {
+    clearDisconnectGraceTimer(false);
     hostSessionState.lobbyUrl = effectiveUrl;
   }
   hostSessionState.mode = inGame ? 'playing' : 'lobby';
@@ -466,7 +567,10 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
       game: hostSessionState.game
     });
     chrome.runtime
-      .sendMessage({ type: 'REQUEST_OFFSCREEN_TELEMETRY' })
+      .sendMessage({
+        target: 'offscreen',
+        type: 'REQUEST_OFFSCREEN_TELEMETRY'
+      })
       .catch(() => {});
   });
 
@@ -555,16 +659,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // C. Offscreen document broadcasting connection/room telemetry updates
   if (msg.type === 'OFFSCREEN_TELEMETRY') {
     initReadyPromise.then(() => {
+      const prevConnected = Boolean(hostSessionState.controllerConnected);
+      const nextConnected = Boolean(msg.controllerConnected);
       hostSessionState = {
         ...hostSessionState,
         roomCode: msg.roomCode || hostSessionState.roomCode,
-        controllerConnected: Boolean(msg.controllerConnected),
+        controllerConnected: nextConnected,
         transportMode: msg.transportMode || hostSessionState.transportMode,
         rttMs: typeof msg.rttMs === 'number' ? msg.rttMs : hostSessionState.rttMs
       };
       persistSessionState();
 
-      if (lockedTabId !== null) {
+      if (prevConnected !== nextConnected) {
+        handleControllerConnectionChanged(nextConnected);
+      } else if (lockedTabId !== null) {
         chrome.tabs
           .sendMessage(lockedTabId, {
             type: 'TV_TELEMETRY_UPDATE',
@@ -576,12 +684,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
+  // C2. Explicit controller connection state transition from offscreen.js
+  if (msg.type === 'CONTROLLER_CONNECTION_CHANGED') {
+    initReadyPromise.then(() => {
+      handleControllerConnectionChanged(Boolean(msg.connected));
+    });
+    return false;
+  }
+
   // D. Content script launching a game from the TV Lobby
   if (msg.type === 'LAUNCH_GAME') {
     initReadyPromise.then(async () => {
       const game = msg.game;
       const targetTabId = lockedTabId || (sender.tab && sender.tab.id);
       if (game && game.url && targetTabId) {
+        clearDisconnectGraceTimer(false);
         lockedTabId = targetTabId;
         syncLockedFramePortReference();
         hostSessionState.mode = 'playing';
@@ -615,9 +732,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ----------------------------------------------------------------------------
 let lastCommandAction = '';
 let lastCommandTs = 0;
+let lastNavAction = '';
+let lastNavTs = 0;
 
 async function handleControllerInputPacket(packet) {
+  await initReadyPromise;
   if (!consoleModeEnabled) return;
+
+  // Any live input from the controller cancels an active disconnect countdown immediately
+  if (!hostSessionState.controllerConnected || disconnectGraceTimer !== null) {
+    hostSessionState.controllerConnected = true;
+    clearDisconnectGraceTimer(true);
+  }
 
   if (lockedTabId === null) {
     const tabs = await chrome.tabs.query({
@@ -657,13 +783,15 @@ async function handleControllerInputPacket(packet) {
     }
 
     if (action === 'HOME') {
+      clearDisconnectGraceTimer(true);
       sendReleaseAllToLockedTab(lockedTabId);
       hostSessionState.mode = 'lobby';
       hostSessionState.game = null;
       persistSessionState();
       updateOffscreenState({ mode: 'lobby', game: null });
       await ensureWindowFullscreen(lockedTabId);
-      const targetLobbyUrl = hostSessionState.lobbyUrl || 'https://poki.com/';
+      const targetLobbyUrl = 'https://poki.com/';
+      hostSessionState.lobbyUrl = targetLobbyUrl;
       chrome.tabs.update(lockedTabId, { url: targetLobbyUrl }).catch(() => {});
       return;
     }
@@ -687,12 +815,37 @@ async function handleControllerInputPacket(packet) {
 
   // 2. Lobby D-Pad Navigation (UP, DOWN, LEFT, RIGHT, OK)
   if (packet.type === 'nav') {
-    chrome.tabs
-      .sendMessage(lockedTabId, {
+    const navAction = String(packet.action || '').toUpperCase();
+    const nowNavTs = Date.now();
+    // Deduplicate redundant P2P + Socket.IO Relay nav delivery within 95ms
+    if (navAction === lastNavAction && nowNavTs - lastNavTs < 95) {
+      return;
+    }
+    lastNavAction = navAction;
+    lastNavTs = nowNavTs;
+
+    try {
+      await chrome.tabs.sendMessage(lockedTabId, {
         type: 'TV_LOBBY_NAV',
-        action: packet.action
-      })
-      .catch(() => {});
+        action: navAction
+      });
+    } catch (_err) {
+      // If lockedTabId became stale, find the active Poki tab and deliver TV_LOBBY_NAV
+      const tabs = await chrome.tabs.query({
+        url: ['https://poki.com/*', 'https://*.poki.com/*']
+      });
+      if (tabs.length > 0) {
+        lockedTabId = tabs[0].id;
+        syncLockedFramePortReference();
+        await persistSessionState();
+        chrome.tabs
+          .sendMessage(lockedTabId, {
+            type: 'TV_LOBBY_NAV',
+            action: navAction
+          })
+          .catch(() => {});
+      }
+    }
     return;
   }
 

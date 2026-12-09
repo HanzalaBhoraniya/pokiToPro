@@ -441,3 +441,53 @@ html[data-poki-pro-mode="stage"] iframe#game-element {
 #poki-pro-stage-pill.is-faded {
   opacity: 0.18;
 }
+
+/* Controller Disconnected 15s Countdown Banner (directly beneath #poki-pro-stage-pill) */
+#poki-pro-disconnect-banner {
+  position: fixed;
+  top: 60px;
+  right: 22px;
+  z-index: 2147483646;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: rgba(19, 19, 24, 0.94);
+  border: 1.5px solid rgba(245, 158, 11, 0.72);
+  color: #FDE68A;
+  font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.8),
+    0 0 24px rgba(239, 68, 68, 0.28);
+  pointer-events: none;
+}
+
+.p2p-disconnect-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #EF4444;
+  box-shadow: 0 0 10px #EF4444;
+  flex-shrink: 0;
+  animation: p2pDisconnectPulse 1s ease-in-out infinite;
+}
+
+@keyframes p2pDisconnectPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: scale(0.85);
+  }
+}
+

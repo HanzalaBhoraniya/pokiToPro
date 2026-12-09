@@ -103,7 +103,10 @@
   let dataChannel = null;
   let pendingIceCandidates = [];
   let fallbackTimer = null;
-  let disconnectGraceTimer = null;
+  let p2pDisconnectProbeTimer = null;
+  let relayControllerPresent = false;
+  let lastP2PActivityTs = 0;
+  let lastNotifiedConnectionState = null;
 
   let currentHostState = {
     mode: 'lobby',
@@ -132,6 +135,47 @@
 
   function isP2PDataChannelOpen() {
     return Boolean(dataChannel && dataChannel.readyState === 'open');
+  }
+
+  /**
+   * Notifies background.js immediately whenever the controller connects or
+   * completely disconnects (both WebRTC DataChannel and Socket.IO relay).
+   */
+  function notifyControllerConnectionChanged(connected) {
+    const nextState = Boolean(connected);
+    controllerConnected = nextState;
+    if (lastNotifiedConnectionState === nextState) {
+      return;
+    }
+    lastNotifiedConnectionState = nextState;
+
+    const payload = {
+      type: 'CONTROLLER_CONNECTION_CHANGED',
+      connected: nextState
+    };
+
+    if (offscreenPort) {
+      try {
+        offscreenPort.postMessage(payload);
+      } catch (_e) {}
+    }
+    chrome.runtime.sendMessage(payload).catch(() => {});
+  }
+
+  function evaluateControllerDisconnect() {
+    if (relayControllerPresent || isP2PDataChannelOpen()) {
+      return;
+    }
+    if (p2pDisconnectProbeTimer) {
+      clearTimeout(p2pDisconnectProbeTimer);
+      p2pDisconnectProbeTimer = null;
+    }
+    rttSamples.length = 0;
+    rttMs = null;
+    cleanupPeerConnection();
+    transportMode = socket && socket.connected ? 'ready' : 'waking';
+    notifyControllerConnectionChanged(false);
+    broadcastTelemetry(true);
   }
 
   function broadcastTelemetry(force = true) {
@@ -258,8 +302,13 @@
         (res = {}) => {
           if (res && res.roomCode) {
             roomCode = res.roomCode;
+            relayControllerPresent = Boolean(res.controllerConnected);
             const p2pOpen = isP2PDataChannelOpen();
-            controllerConnected = p2pOpen || Boolean(res.controllerConnected);
+            const isConnected = p2pOpen || relayControllerPresent;
+            controllerConnected = isConnected;
+            if (isConnected) {
+              notifyControllerConnectionChanged(true);
+            }
             transportMode = p2pOpen
               ? 'p2p'
               : controllerConnected
@@ -274,8 +323,13 @@
     socket.on('room:created', (res = {}) => {
       if (res.roomCode) {
         roomCode = res.roomCode;
+        relayControllerPresent = Boolean(res.controllerConnected);
         const p2pOpen = isP2PDataChannelOpen();
-        controllerConnected = p2pOpen || Boolean(res.controllerConnected);
+        const isConnected = p2pOpen || relayControllerPresent;
+        controllerConnected = isConnected;
+        if (isConnected) {
+          notifyControllerConnectionChanged(true);
+        }
         if (p2pOpen) {
           transportMode = 'p2p';
         } else if (!controllerConnected) {
@@ -286,21 +340,24 @@
     });
 
     socket.on('disconnect', () => {
+      relayControllerPresent = false;
       if (!isP2PDataChannelOpen()) {
         transportMode = 'waking';
         broadcastTelemetry(true);
       }
     });
 
-    socket.on('controller:connected', async () => {
-      if (disconnectGraceTimer) {
-        clearTimeout(disconnectGraceTimer);
-        disconnectGraceTimer = null;
+    socket.on('controller:connected', async (payload = {}) => {
+      if (p2pDisconnectProbeTimer) {
+        clearTimeout(p2pDisconnectProbeTimer);
+        p2pDisconnectProbeTimer = null;
       }
-      controllerConnected = true;
+      relayControllerPresent = true;
+      notifyControllerConnectionChanged(true);
       syncStateToController();
 
-      if (isP2PDataChannelOpen()) {
+      // Only reuse the existing DataChannel if BOTH the joining phone and the host report an open P2P channel
+      if (Boolean(payload && payload.hasOpenP2P) && isP2PDataChannelOpen()) {
         transportMode = 'p2p';
         broadcastTelemetry(true);
         return;
@@ -310,26 +367,31 @@
     });
 
     socket.on('controller:disconnected', () => {
-      // Never tear down an active WebRTC P2P DataChannel when the signaling socket cycles
-      if (isP2PDataChannelOpen()) {
-        controllerConnected = true;
-        transportMode = 'p2p';
-        broadcastTelemetry(true);
+      relayControllerPresent = false;
+      if (p2pDisconnectProbeTimer) {
+        clearTimeout(p2pDisconnectProbeTimer);
+        p2pDisconnectProbeTimer = null;
+      }
+
+      // If WebRTC DataChannel is already closed/absent, notify background.js immediately
+      if (!isP2PDataChannelOpen()) {
+        evaluateControllerDisconnect();
         return;
       }
-      if (disconnectGraceTimer) {
-        clearTimeout(disconnectGraceTimer);
-      }
-      disconnectGraceTimer = setTimeout(() => {
-        disconnectGraceTimer = null;
-        if (isP2PDataChannelOpen()) return;
-        controllerConnected = false;
-        rttSamples.length = 0;
-        rttMs = null;
-        cleanupPeerConnection();
-        transportMode = socket && socket.connected ? 'ready' : 'waking';
-        broadcastTelemetry(true);
-      }, 8000);
+
+      // If DataChannel still reports 'open', send an immediate binary ping probe to verify
+      // whether the phone's WebRTC peer is still alive or also disconnected.
+      const probeStartTs = Date.now();
+      sendDataChannelPing(true);
+      p2pDisconnectProbeTimer = setTimeout(() => {
+        p2pDisconnectProbeTimer = null;
+        if (relayControllerPresent) return;
+        // If no P2P frame arrived after the probe was sent, the WebRTC peer is also gone
+        if (!isP2PDataChannelOpen() || lastP2PActivityTs < probeStartTs) {
+          cleanupPeerConnection();
+          evaluateControllerDisconnect();
+        }
+      }, 900);
     });
 
     // WebRTC Answer from Controller
@@ -368,7 +430,10 @@
     // WebSocket Fallback Input Relay
     socket.on('relay:input', (packet = {}) => {
       const pcRecvTs = Date.now();
-      controllerConnected = true;
+      relayControllerPresent = true;
+      if (!controllerConnected) {
+        notifyControllerConnectionChanged(true);
+      }
       if (!isP2PDataChannelOpen()) {
         transportMode = 'relay';
         broadcastTelemetry(false);
@@ -379,6 +444,10 @@
 
     // Relay Ping/Pong RTT
     socket.on('relay:ping', (payload = {}) => {
+      relayControllerPresent = true;
+      if (!controllerConnected) {
+        notifyControllerConnectionChanged(true);
+      }
       socket.emit('relay:pong', payload);
       if (!isP2PDataChannelOpen() && roomCode) {
         socket.emit('relay:ping', { roomCode, t0: performance.now() });
@@ -426,12 +495,17 @@
 
       dataChannel.onopen = () => {
         dataChannel.binaryType = 'arraybuffer';
+        lastP2PActivityTs = Date.now();
         if (fallbackTimer) {
           clearTimeout(fallbackTimer);
           fallbackTimer = null;
         }
-        controllerConnected = true;
+        if (p2pDisconnectProbeTimer) {
+          clearTimeout(p2pDisconnectProbeTimer);
+          p2pDisconnectProbeTimer = null;
+        }
         transportMode = 'p2p';
+        notifyControllerConnectionChanged(true);
         broadcastTelemetry(true);
         syncStateToController();
         sendDataChannelPing(true);
@@ -442,19 +516,23 @@
       };
 
       dataChannel.onclose = () => {
-        if (controllerConnected) {
+        if (relayControllerPresent) {
           transportMode = 'relay';
           if (socket && socket.connected && roomCode) {
             socket.emit('relay:ping', { roomCode, t0: performance.now() });
           }
           broadcastTelemetry(true);
+        } else {
+          evaluateControllerDisconnect();
         }
       };
 
       dataChannel.onerror = () => {
-        if (controllerConnected) {
+        if (relayControllerPresent) {
           transportMode = 'relay';
           broadcastTelemetry(true);
+        } else if (!isP2PDataChannelOpen()) {
+          evaluateControllerDisconnect();
         }
       };
 
@@ -472,16 +550,32 @@
         }
       };
 
-      pc.onconnectionstatechange = () => {
+      const handlePeerStateChange = () => {
         if (!pc) return;
         const st = pc.connectionState;
-        if (st === 'failed' || st === 'disconnected' || st === 'closed') {
-          if (controllerConnected && !isP2PDataChannelOpen()) {
-            transportMode = 'relay';
-            broadcastTelemetry(true);
+        const iceSt = pc.iceConnectionState;
+        if (
+          st === 'failed' ||
+          st === 'disconnected' ||
+          st === 'closed' ||
+          iceSt === 'failed' ||
+          iceSt === 'disconnected' ||
+          iceSt === 'closed'
+        ) {
+          if (relayControllerPresent) {
+            if (!isP2PDataChannelOpen()) {
+              transportMode = 'relay';
+              broadcastTelemetry(true);
+            }
+          } else {
+            cleanupPeerConnection();
+            evaluateControllerDisconnect();
           }
         }
       };
+
+      pc.onconnectionstatechange = handlePeerStateChange;
+      pc.oniceconnectionstatechange = handlePeerStateChange;
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -502,6 +596,10 @@
 
   function handleDataChannelMessage(raw) {
     const pcRecvTs = Date.now();
+    lastP2PActivityTs = pcRecvTs;
+    if (!controllerConnected) {
+      notifyControllerConnectionChanged(true);
+    }
     try {
       // 1. Fast-Path Binary Frame (ArrayBuffer or TypedArray)
       if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
