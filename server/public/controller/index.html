@@ -42,45 +42,51 @@
               id="demo-switch-to-playing"
               style="display: none"
             >
-              TRY IN-GAME VIEW ▶
+              IN-GAME ▶
             </button>
             <div class="room-badge tabular" id="lobby-room-badge" title="Tap to change Room Code">
-              ROOM: <span id="lobby-room-code">----</span>
+              ROOM: <span id="lobby-room-code">ABCD</span>
             </div>
           </div>
         </header>
 
         <div class="lobby-stage">
-          <div class="lobby-header-copy">
-            <div class="lobby-kicker">POKI TO PRO • CONSOLE REMOTE</div>
-            <h1 class="lobby-title">TV LAUNCHER NAVIGATION</h1>
-          </div>
+          <div class="lobby-spacer"></div>
 
           <!-- 280px Circular Carbon Glass D-Pad -->
           <div class="dpad-shell" role="group" aria-label="Directional Pad">
+            <div class="dpad-inner-ring"></div>
+
             <button type="button" class="dpad-dir dpad-up" id="dpad-up" aria-label="Up">
-              <span class="chevron-glyph">▲</span>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="18 15 12 9 6 15"></polyline>
+              </svg>
             </button>
             <button type="button" class="dpad-dir dpad-down" id="dpad-down" aria-label="Down">
-              <span class="chevron-glyph">▼</span>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
             </button>
             <button type="button" class="dpad-dir dpad-left" id="dpad-left" aria-label="Left">
-              <span class="chevron-glyph">◀</span>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
             </button>
             <button type="button" class="dpad-dir dpad-right" id="dpad-right" aria-label="Right">
-              <span class="chevron-glyph">▶</span>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
             </button>
 
             <!-- Centered 104px Solid Electric Cyan OK / PLAY Button -->
             <button type="button" class="dpad-ok" id="dpad-ok" aria-label="OK Play">
               <span>OK / PLAY</span>
-              <span class="sub">LAUNCH</span>
             </button>
           </div>
 
           <div class="lobby-footer-hint">
             <div class="last-input-readout" id="last-input-readout">
-              Use D-Pad to highlight game • Tap <strong>OK / PLAY</strong> to start
+              Swipe or Tap D-Pad to Browse TV • OK to Launch
             </div>
           </div>
         </div>
@@ -107,13 +113,19 @@
           </div>
 
           <div class="strip-right">
-            <button type="button" class="hw-btn" id="btn-hw-pause" aria-label="Pause Game">
-              ⏸ PAUSE
+            <button type="button" class="hw-icon-btn" id="btn-hw-pause" aria-label="Pause Game" title="Pause (Esc)">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+              </svg>
             </button>
-            <button type="button" class="hw-btn" id="btn-hw-mute" aria-label="Toggle Mute">
-              🔊 MUTE
+            <button type="button" class="hw-icon-btn" id="btn-hw-mute" aria-label="Toggle Mute" title="Mute / Unmute">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
             </button>
-            <button type="button" class="hw-btn hw-btn-home" id="btn-hw-home" aria-label="Return Home">
+            <button type="button" class="hw-btn-home" id="btn-hw-home" aria-label="Return Home">
               HOME
             </button>
           </div>
@@ -124,23 +136,38 @@
           <div class="swipe-arena" id="swipe-arena">
             <canvas class="swipe-canvas" id="swipe-canvas"></canvas>
 
-            <div class="arena-hud-top">
-              <div class="arena-label">
-                SWIPE ARENA • <strong id="arena-game-title">SUBWAY SURFERS</strong>
-              </div>
-              <div class="arena-threshold-tag" id="arena-threshold-tag">28PX THRESHOLD</div>
-            </div>
+            <!-- Edge Cardinal Chevrons -->
+            <span class="edge-chevron up is-flashed" id="guide-up">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
+            </span>
+            <span class="edge-chevron down" id="guide-down">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </span>
+            <span class="edge-chevron left" id="guide-left">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </span>
+            <span class="edge-chevron right" id="guide-right">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </span>
 
-            <div class="arena-center-guide">
-              <span class="guide-arrow up" id="guide-up">▲</span>
-              <span class="guide-arrow down" id="guide-down">▼</span>
-              <span class="guide-arrow left" id="guide-left">◀</span>
-              <span class="guide-arrow right" id="guide-right">▶</span>
-              <div class="arena-direction-feedback" id="arena-direction-feedback">READY</div>
+            <!-- Center Neon Vector Arrow Indicator -->
+            <div class="arena-vector-graphic" id="arena-vector-graphic">
+              <svg viewBox="0 0 80 180" width="64" height="148" fill="none">
+                <defs>
+                  <linearGradient id="cyanBeam" x1="40" y1="145" x2="40" y2="24" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.25" />
+                    <stop offset="100%" stop-color="#00E5FF" stop-opacity="1" />
+                  </linearGradient>
+                </defs>
+                <line x1="40" y1="140" x2="40" y2="26" stroke="url(#cyanBeam)" stroke-width="3.5" stroke-linecap="round" />
+                <polyline points="26 42 40 24 54 42" stroke="#00E5FF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="40" cy="144" r="7" stroke="#00E5FF" stroke-width="2.2" fill="#09090B" />
+                <circle cx="40" cy="144" r="3" fill="#00E5FF" />
+              </svg>
             </div>
 
             <div class="arena-hud-bottom">
-              4-WAY INSTANT SWIPE • DOUBLE-TAP ARENA FOR HOVERBOARD (SPACE)
+              SWIPE ARENA • <span id="arena-game-title">SUBWAY SURFERS</span>
             </div>
           </div>
 
@@ -148,11 +175,9 @@
           <div class="action-dock">
             <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
               <span class="dock-btn-main">START / A</span>
-              <span class="dock-btn-sub">PLAY • RETRY TAP</span>
             </button>
             <button type="button" class="dock-btn dock-btn-action" id="btn-dock-action">
               <span class="dock-btn-main">ACTION / B</span>
-              <span class="dock-btn-sub">SPACE</span>
             </button>
           </div>
         </div>

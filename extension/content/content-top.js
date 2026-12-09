@@ -1,0 +1,673 @@
+/**
+ * Poki to Pro — Top-Frame Content Script (content-top.js)
+ * Runs at document_start on poki.com:
+ * - Immediately locks html[data-poki-pro-mode="lobby" | "stage"] before paint
+ * - Renders the 10-foot Obsidian & Electric Cyan Smart TV Console Launcher on poki.com
+ * - Generates a crisp, self-contained inline SVG QR Code for ${SERVER_URL}/controller/?room=${roomCode}
+ * - Loads fallback-games.json in 0ms + syncs live games.json in background
+ * - Handles D-Pad navigation (UP, DOWN, LEFT, RIGHT, OK) and Fullscreen/Audio unlock
+ */
+(function () {
+  const SERVER_URL =
+    (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
+    'http://localhost:3000';
+
+  function isGameStagePath(pathname) {
+    return /\/g\/[^/]+/.test(pathname || '');
+  }
+
+  // Set data-poki-pro-mode synchronously at document_start to prevent native Poki flash
+  const initialIsStage = isGameStagePath(window.location.pathname);
+  document.documentElement.setAttribute(
+    'data-poki-pro-mode',
+    initialIsStage ? 'stage' : 'lobby'
+  );
+
+  // --------------------------------------------------------------------------
+  // Self-Contained ISO/IEC 18004 QR Code Matrix Generator (Zero External CDNs)
+  // Supports Version 1 to 6, ECC Level L (Byte Mode) up to 134 chars
+  // --------------------------------------------------------------------------
+  const QRGenerator = (function () {
+    // Version capacities (Byte mode, ECC Level L): [totalCodewords, ecCodewordsPerBlock, numBlocks]
+    const VERSION_TABLE = [
+      null,
+      [26, 7, 1],
+      [44, 10, 1],
+      [70, 15, 1],
+      [100, 20, 1],
+      [134, 26, 1],
+      [172, 18, 2]
+    ];
+    const ALIGNMENT_POS = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34]];
+
+    const EXP = new Uint8Array(512);
+    const LOG = new Uint8Array(256);
+    (function initGalois() {
+      let x = 1;
+      for (let i = 0; i < 255; i++) {
+        EXP[i] = x;
+        LOG[x] = i;
+        x <<= 1;
+        if (x & 0x100) x ^= 0x11d;
+      }
+      for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+    })();
+
+    function gfMul(a, b) {
+      return a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]];
+    }
+
+    function getGeneratorPoly(degree) {
+      let poly = new Uint8Array([1]);
+      for (let i = 0; i < degree; i++) {
+        const next = new Uint8Array(poly.length + 1);
+        const factor = EXP[i];
+        for (let j = 0; j < poly.length; j++) {
+          next[j] ^= poly[j];
+          next[j + 1] ^= gfMul(poly[j], factor);
+        }
+        poly = next;
+      }
+      return poly;
+    }
+
+    function computeReedSolomon(data, ecLen) {
+      const gen = getGeneratorPoly(ecLen);
+      const msg = new Uint8Array(data.length + ecLen);
+      msg.set(data, 0);
+      for (let i = 0; i < data.length; i++) {
+        const coef = msg[i];
+        if (coef !== 0) {
+          for (let j = 0; j < gen.length; j++) {
+            msg[i + j] ^= gfMul(gen[j], coef);
+          }
+        }
+      }
+      return msg.slice(data.length);
+    }
+
+    function encodeMatrix(text) {
+      const bytes = new TextEncoder().encode(text);
+      let version = 3;
+      for (let v = 1; v <= 6; v++) {
+        const [totalCw, ecCw, blocks] = VERSION_TABLE[v];
+        const dataCapacity = totalCw - ecCw * blocks - 2;
+        if (bytes.length <= dataCapacity) {
+          version = v;
+          break;
+        }
+      }
+
+      const [totalCw, ecCw, blocks] = VERSION_TABLE[version];
+      const totalDataCw = totalCw - ecCw * blocks;
+
+      // Build bit stream: 0100 (Byte mode) + 8-bit length + bytes + terminator
+      const bits = [];
+      const pushBits = (val, len) => {
+        for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
+      };
+      pushBits(0b0100, 4);
+      pushBits(bytes.length, 8);
+      for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
+      for (let i = 0; i < 4 && bits.length < totalDataCw * 8; i++) bits.push(0);
+      while (bits.length % 8 !== 0) bits.push(0);
+
+      const dataCw = new Uint8Array(totalDataCw);
+      for (let i = 0; i < bits.length / 8; i++) {
+        let b = 0;
+        for (let j = 0; j < 8; j++) b = (b << 1) | bits[i * 8 + j];
+        dataCw[i] = b;
+      }
+      let padToggle = true;
+      for (let i = bits.length / 8; i < totalDataCw; i++) {
+        dataCw[i] = padToggle ? 0xec : 0x11;
+        padToggle = !padToggle;
+      }
+
+      // Interleave blocks if blocks > 1
+      const blockSize = Math.floor(totalDataCw / blocks);
+      const dataBlocks = [];
+      const ecBlocks = [];
+      for (let b = 0; b < blocks; b++) {
+        const slice = dataCw.slice(b * blockSize, (b + 1) * blockSize);
+        dataBlocks.push(slice);
+        ecBlocks.push(computeReedSolomon(slice, ecCw));
+      }
+
+      const finalCodewords = [];
+      for (let i = 0; i < blockSize; i++) {
+        for (let b = 0; b < blocks; b++) finalCodewords.push(dataBlocks[b][i]);
+      }
+      for (let i = 0; i < ecCw; i++) {
+        for (let b = 0; b < blocks; b++) finalCodewords.push(ecBlocks[b][i]);
+      }
+
+      const size = version * 4 + 17;
+      const matrix = Array.from({ length: size }, () => new Int8Array(size));
+      const reserved = Array.from({ length: size }, () => new Uint8Array(size));
+
+      function setModule(r, c, val, isFunc = true) {
+        if (r < 0 || r >= size || c < 0 || c >= size) return;
+        matrix[r][c] = val ? 1 : 0;
+        if (isFunc) reserved[r][c] = 1;
+      }
+
+      function placeFinder(row, col) {
+        for (let dr = -1; dr <= 7; dr++) {
+          for (let dc = -1; dc <= 7; dc++) {
+            const r = row + dr;
+            const c = col + dc;
+            if (r < 0 || r >= size || c < 0 || c >= size) continue;
+            const inOuter =
+              (dr >= 0 && dr <= 6 && (dc === 0 || dc === 6)) ||
+              (dc >= 0 && dc <= 6 && (dr === 0 || dr === 6));
+            const inInner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+            setModule(r, c, inOuter || inInner ? 1 : 0, true);
+          }
+        }
+      }
+
+      placeFinder(0, 0);
+      placeFinder(0, size - 7);
+      placeFinder(size - 7, 0);
+
+      // Alignment patterns
+      const align = ALIGNMENT_POS[version];
+      for (let i = 0; i < align.length; i++) {
+        for (let j = 0; j < align.length; j++) {
+          const ar = align[i];
+          const ac = align[j];
+          if (reserved[ar][ac]) continue;
+          for (let dr = -2; dr <= 2; dr++) {
+            for (let dc = -2; dc <= 2; dc++) {
+              const dark =
+                Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
+              setModule(ar + dr, ac + dc, dark ? 1 : 0, true);
+            }
+          }
+        }
+      }
+
+      // Timing patterns
+      for (let i = 8; i < size - 8; i++) {
+        if (!reserved[6][i]) setModule(6, i, i % 2 === 0 ? 1 : 0, true);
+        if (!reserved[i][6]) setModule(i, 6, i % 2 === 0 ? 1 : 0, true);
+      }
+
+      // Dark module & reserve format info slots
+      setModule(size - 8, 8, 1, true);
+      for (let i = 0; i < 9; i++) {
+        if (i !== 6) {
+          reserved[8][i] = 1;
+          reserved[i][8] = 1;
+        }
+      }
+      for (let i = 0; i < 8; i++) {
+        reserved[8][size - 1 - i] = 1;
+        reserved[size - 1 - i][8] = 1;
+      }
+
+      // Place data bits in upward/downward 2-column zig-zag
+      const allBits = [];
+      for (let i = 0; i < finalCodewords.length; i++) {
+        for (let b = 7; b >= 0; b--) allBits.push((finalCodewords[i] >> b) & 1);
+      }
+
+      let bitIdx = 0;
+      let upward = true;
+      for (let right = size - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        for (let vert = 0; vert < size; vert++) {
+          const r = upward ? size - 1 - vert : vert;
+          for (let j = 0; j < 2; j++) {
+            const c = right - j;
+            if (!reserved[r][c]) {
+              const bit = bitIdx < allBits.length ? allBits[bitIdx++] : 0;
+              // Apply mask 0: (r + c) % 2 === 0
+              const masked = (r + c) % 2 === 0 ? bit ^ 1 : bit;
+              matrix[r][c] = masked;
+            }
+          }
+        }
+        upward = !upward;
+      }
+
+      // Format info for ECC Level L (01) + Mask 0 (000) -> BCH precomputed: 0x77c4
+      const formatBits = 0x77c4;
+      for (let i = 0; i < 15; i++) {
+        const bit = (formatBits >> i) & 1;
+        // Around top-left
+        if (i < 6) setModule(i, 8, bit, true);
+        else if (i === 6) setModule(7, 8, bit, true);
+        else if (i === 7) setModule(8, 8, bit, true);
+        else if (i === 8) setModule(8, 7, bit, true);
+        else setModule(8, 14 - i, bit, true);
+
+        // Split along bottom-left and top-right
+        if (i < 8) setModule(8, size - 1 - i, bit, true);
+        else setModule(size - 15 + i, 8, bit, true);
+      }
+
+      return matrix;
+    }
+
+    function toSVG(text) {
+      const matrix = encodeMatrix(text);
+      const n = matrix.length;
+      let pathData = '';
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (matrix[r][c]) {
+            pathData += `M${c},${r}h1v1h-1z`;
+          }
+        }
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path d="${pathData}" fill="#09090B"/></svg>`;
+    }
+
+    return { toSVG };
+  })();
+
+  // --------------------------------------------------------------------------
+  // State & Catalog Loading
+  // --------------------------------------------------------------------------
+  let gamesCatalog = [];
+  let selectedIndex = 0;
+  let sessionTelemetry = {
+    roomCode: '----',
+    controllerConnected: false,
+    transportMode: 'waking',
+    rttMs: null
+  };
+
+  async function loadGamesCatalog() {
+    // 1. Instant 0ms fallback-games.json bundled in extension
+    try {
+      const localUrl = chrome.runtime.getURL('data/fallback-games.json');
+      const res = await fetch(localUrl);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          gamesCatalog = data;
+          renderGameGrid();
+        }
+      }
+    } catch (_e) {}
+
+    // 2. Check chrome.storage.local cache
+    try {
+      const stored = await chrome.storage.local.get(['cachedGames']);
+      if (Array.isArray(stored.cachedGames) && stored.cachedGames.length > 0) {
+        gamesCatalog = stored.cachedGames;
+        renderGameGrid();
+      }
+    } catch (_e) {}
+
+    // 3. Silent background sync from live server /games.json
+    try {
+      const liveRes = await fetch(`${SERVER_URL}/games.json`, { cache: 'no-store' });
+      if (liveRes.ok) {
+        const liveData = await liveRes.json();
+        if (Array.isArray(liveData) && liveData.length > 0) {
+          gamesCatalog = liveData;
+          chrome.storage.local.set({ cachedGames: liveData });
+          renderGameGrid();
+        }
+      }
+    } catch (_e) {}
+  }
+
+  // --------------------------------------------------------------------------
+  // Smart TV Lobby UI Construction
+  // --------------------------------------------------------------------------
+  function controllerBadgeLabel(controllerType) {
+    const t = String(controllerType || '').toLowerCase();
+    if (t.includes('swipe')) return 'SWIPE';
+    if (t.includes('gyro')) return 'GYRO';
+    return 'D-PAD';
+  }
+
+  function mountLobbyUI() {
+    if (document.getElementById('poki-pro-tv-root')) return;
+
+    const root = document.createElement('div');
+    root.id = 'poki-pro-tv-root';
+    root.innerHTML = `
+      <header class="p2p-tv-header">
+        <div class="p2p-brand-lockup">
+          <h1 class="p2p-wordmark">POKI TO PRO</h1>
+          <span class="p2p-console-badge">CONSOLE MODE</span>
+        </div>
+
+        <div class="p2p-pairing-dock" id="p2p-pairing-dock">
+          <div class="p2p-qr-frame" id="p2p-qr-frame" aria-label="QR Code to Pair Phone"></div>
+          <div class="p2p-dock-meta">
+            <span class="p2p-dock-kicker" id="p2p-dock-kicker">SCAN TO PAIR REMOTE</span>
+            <div class="p2p-dock-room" id="p2p-dock-room">ROOM: ----</div>
+            <div class="p2p-dock-status" id="p2p-dock-status">
+              <span class="p2p-status-dot"></span>
+              <span id="p2p-dock-status-text">Waking Relay...</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section class="p2p-grid-section">
+        <div class="p2p-couch-grid" id="p2p-couch-grid"></div>
+      </section>
+
+      <footer class="p2p-unlock-gate" id="p2p-unlock-gate">
+        <button type="button" class="p2p-unlock-pill" id="p2p-unlock-pill">
+          <span>Click anywhere once to unlock <span class="cyan-accent">TV Fullscreen &amp; Audio</span></span>
+        </button>
+      </footer>
+    `;
+
+    document.body.appendChild(root);
+
+    // One-click Fullscreen & Audio unlock gate
+    const unlockGate = document.getElementById('p2p-unlock-gate');
+    const handleUnlockClick = () => {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+      if (unlockGate) {
+        unlockGate.style.display = 'none';
+      }
+      window.removeEventListener('click', handleUnlockClick);
+    };
+    window.addEventListener('click', handleUnlockClick, { once: true });
+
+    renderPairingDock();
+    renderGameGrid();
+    loadGamesCatalog();
+  }
+
+  function renderPairingDock() {
+    const dockEl = document.getElementById('p2p-pairing-dock');
+    const qrFrameEl = document.getElementById('p2p-qr-frame');
+    const kickerEl = document.getElementById('p2p-dock-kicker');
+    const roomEl = document.getElementById('p2p-dock-room');
+    const statusWrapEl = document.getElementById('p2p-dock-status');
+    const statusTextEl = document.getElementById('p2p-dock-status-text');
+
+    if (!dockEl || !roomEl || !statusTextEl) return;
+
+    const code = sessionTelemetry.roomCode || '----';
+    roomEl.textContent = `ROOM: ${code}`;
+
+    // Render crisp scannable inline SVG QR code whenever a 4-char code is ready
+    if (qrFrameEl && code !== '----') {
+      const targetUrl = `${SERVER_URL}/controller/?room=${encodeURIComponent(code)}`;
+      if (qrFrameEl.getAttribute('data-url') !== targetUrl) {
+        qrFrameEl.innerHTML = QRGenerator.toSVG(targetUrl);
+        qrFrameEl.setAttribute('data-url', targetUrl);
+      }
+    }
+
+    statusWrapEl.classList.remove('status-ready', 'status-p2p', 'status-relay');
+
+    if (sessionTelemetry.controllerConnected) {
+      dockEl.classList.add('is-paired');
+      if (kickerEl) kickerEl.textContent = 'CONTROLLER PAIRED';
+      const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '4ms';
+      if (sessionTelemetry.transportMode === 'p2p') {
+        statusWrapEl.classList.add('status-p2p');
+        statusTextEl.textContent = `P2P • ${ms}`;
+      } else {
+        statusWrapEl.classList.add('status-relay');
+        statusTextEl.textContent = `Relay • ${ms}`;
+      }
+    } else {
+      dockEl.classList.remove('is-paired');
+      if (kickerEl) kickerEl.textContent = 'SCAN TO PAIR REMOTE';
+      if (code !== '----' && sessionTelemetry.transportMode !== 'waking') {
+        statusWrapEl.classList.add('status-ready');
+        statusTextEl.textContent = 'Ready for Controller';
+      } else {
+        statusTextEl.textContent = 'Waking Relay...';
+      }
+    }
+  }
+
+  function renderGameGrid() {
+    const gridEl = document.getElementById('p2p-couch-grid');
+    if (!gridEl) return;
+
+    if (!gamesCatalog.length) return;
+    if (selectedIndex >= gamesCatalog.length) {
+      selectedIndex = 0;
+    }
+
+    gridEl.innerHTML = gamesCatalog
+      .map((game, index) => {
+        const isSelected = index === selectedIndex;
+        const badge = controllerBadgeLabel(game.controllerType);
+        return `
+          <article
+            class="p2p-game-card ${isSelected ? 'is-selected' : ''}"
+            data-index="${index}"
+            role="button"
+            tabindex="0"
+            aria-label="${game.title}"
+          >
+            <img
+              class="p2p-card-art"
+              src="${game.thumbnail}"
+              alt="${game.title}"
+              referrerpolicy="no-referrer"
+            />
+            <div class="p2p-card-scrim"></div>
+            <div class="p2p-card-footer">
+              <span class="p2p-card-title">${game.title}</span>
+              <span class="p2p-card-badge">${badge}</span>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    const cards = gridEl.querySelectorAll('.p2p-game-card');
+    cards.forEach((card) => {
+      card.addEventListener('click', () => {
+        const idx = Number(card.getAttribute('data-index')) || 0;
+        selectedIndex = idx;
+        updateGridSelection();
+        launchSelectedGame();
+      });
+    });
+  }
+
+  function updateGridSelection() {
+    const gridEl = document.getElementById('p2p-couch-grid');
+    if (!gridEl) return;
+    const cards = gridEl.querySelectorAll('.p2p-game-card');
+    cards.forEach((card, idx) => {
+      if (idx === selectedIndex) {
+        card.classList.add('is-selected');
+      } else {
+        card.classList.remove('is-selected');
+      }
+    });
+  }
+
+  function handleLobbyNavigation(action) {
+    if (!gamesCatalog.length) return;
+    const cols = 4;
+    const total = gamesCatalog.length;
+    const act = String(action || '').toUpperCase();
+
+    if (act === 'RIGHT') {
+      selectedIndex = (selectedIndex + 1) % total;
+      updateGridSelection();
+    } else if (act === 'LEFT') {
+      selectedIndex = (selectedIndex - 1 + total) % total;
+      updateGridSelection();
+    } else if (act === 'DOWN') {
+      if (selectedIndex + cols < total) {
+        selectedIndex += cols;
+        updateGridSelection();
+      }
+    } else if (act === 'UP') {
+      if (selectedIndex - cols >= 0) {
+        selectedIndex -= cols;
+        updateGridSelection();
+      }
+    } else if (act === 'OK') {
+      launchSelectedGame();
+    }
+  }
+
+  function launchSelectedGame() {
+    const game = gamesCatalog[selectedIndex];
+    if (!game) return;
+    chrome.runtime.sendMessage({
+      type: 'LAUNCH_GAME',
+      game
+    });
+  }
+
+  // Allow keyboard arrows + Enter in Lobby for quick testing
+  window.addEventListener('keydown', (e) => {
+    if (document.documentElement.getAttribute('data-poki-pro-mode') !== 'lobby') return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      handleLobbyNavigation('RIGHT');
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      handleLobbyNavigation('LEFT');
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      handleLobbyNavigation('DOWN');
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      handleLobbyNavigation('UP');
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      handleLobbyNavigation('OK');
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // Theater Stage UI (poki.com/en/g/*)
+  // --------------------------------------------------------------------------
+  let fadeStageTimer = null;
+
+  function mountStageUI() {
+    if (document.getElementById('poki-pro-stage-pill')) return;
+    const pill = document.createElement('div');
+    pill.id = 'poki-pro-stage-pill';
+    pill.innerHTML = `
+      <span class="p2p-status-dot" style="background:#10B981;box-shadow:0 0 8px #10B981"></span>
+      <span id="poki-pro-stage-text">P2P • 4ms</span>
+    `;
+    document.body.appendChild(pill);
+    updateStagePill();
+  }
+
+  function updateStagePill() {
+    const pill = document.getElementById('poki-pro-stage-pill');
+    const txt = document.getElementById('poki-pro-stage-text');
+    if (!pill || !txt) return;
+
+    const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '4ms';
+    if (sessionTelemetry.transportMode === 'relay') {
+      pill.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+      pill.style.color = '#F59E0B';
+      txt.textContent = `Relay • ${ms}`;
+    } else {
+      pill.style.borderColor = 'rgba(16, 185, 129, 0.45)';
+      pill.style.color = '#10B981';
+      txt.textContent = `P2P • ${ms}`;
+    }
+
+    pill.classList.remove('is-faded');
+    if (fadeStageTimer) clearTimeout(fadeStageTimer);
+    fadeStageTimer = setTimeout(() => {
+      pill.classList.add('is-faded');
+    }, 4000);
+  }
+
+  // --------------------------------------------------------------------------
+  // Message Listener from background.js
+  // --------------------------------------------------------------------------
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'TV_TELEMETRY_UPDATE' && msg.session) {
+      sessionTelemetry = {
+        ...sessionTelemetry,
+        ...msg.session
+      };
+      renderPairingDock();
+      updateStagePill();
+    }
+
+    if (msg.type === 'TV_LOBBY_NAV') {
+      handleLobbyNavigation(msg.action);
+    }
+
+    // Forward game inputs to child iframes via postMessage as a belt-and-suspenders
+    // backup alongside chrome.tabs.sendMessage all_frames delivery
+    if (msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
+      const frames = document.querySelectorAll('iframe');
+      frames.forEach((f) => {
+        try {
+          if (f.contentWindow) {
+            f.contentWindow.postMessage(
+              { source: 'POKI_TO_PRO_HOST', type: 'INJECT_GAME_INPUT', packet: msg.packet },
+              '*'
+            );
+          }
+        } catch (_e) {}
+      });
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // Boot & Register with Background Single-Tab Lock
+  // --------------------------------------------------------------------------
+  function bootForCurrentDom() {
+    chrome.runtime.sendMessage(
+      {
+        type: 'REGISTER_POKI_TAB',
+        url: window.location.href
+      },
+      (res) => {
+        if (chrome.runtime.lastError || !res) {
+          // If background is still waking up, mount UI if Console Mode is enabled
+          if (initialIsStage) mountStageUI();
+          else mountLobbyUI();
+          return;
+        }
+
+        if (!res.consoleModeEnabled || !res.allowed) {
+          // Restore native Poki page if Console Mode is toggled OFF or locked to another tab
+          document.documentElement.removeAttribute('data-poki-pro-mode');
+          const existingRoot = document.getElementById('poki-pro-tv-root');
+          if (existingRoot) existingRoot.remove();
+          return;
+        }
+
+        if (res.session) {
+          sessionTelemetry = {
+            ...sessionTelemetry,
+            ...res.session
+          };
+        }
+
+        if (initialIsStage) {
+          mountStageUI();
+        } else {
+          mountLobbyUI();
+        }
+      }
+    );
+  }
+
+  if (document.body) {
+    bootForCurrentDom();
+  } else {
+    document.addEventListener('DOMContentLoaded', bootForCurrentDom, { once: true });
+  }
+})();

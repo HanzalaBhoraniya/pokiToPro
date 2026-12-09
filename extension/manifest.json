@@ -1,0 +1,71 @@
+{
+  "manifest_version": 3,
+  "name": "Poki to Pro — Smart TV Console",
+  "version": "1.0.0",
+  "description": "Transforms Poki.com into a hands-free couch-play Smart TV gaming console controlled by your smartphone over ultra-low-latency WebRTC P2P.",
+  "permissions": [
+    "offscreen",
+    "tabs",
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://poki.com/*",
+    "https://*.poki.com/*",
+    "https://*.poki-cdn.com/*",
+    "https://*.onrender.com/*",
+    "http://localhost:3000/*"
+  ],
+  "action": {
+    "default_title": "Poki to Pro — Toggle Console Mode"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://poki.com/*",
+        "https://*.poki.com/*"
+      ],
+      "run_at": "document_start",
+      "all_frames": false,
+      "css": [
+        "content/tv-lobby.css"
+      ],
+      "js": [
+        "config.js",
+        "content/content-top.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://poki.com/*",
+        "https://*.poki.com/*",
+        "https://*.poki-cdn.com/*"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "js": [
+        "content/content-frames.js"
+      ]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "data/fallback-games.json",
+        "config.js"
+      ],
+      "matches": [
+        "https://poki.com/*",
+        "https://*.poki.com/*"
+      ]
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

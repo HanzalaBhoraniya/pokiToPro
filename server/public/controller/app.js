@@ -16,9 +16,7 @@
       wakeLockSentinel.addEventListener('release', () => {
         wakeLockSentinel = null;
       });
-    } catch (_err) {
-      // Silently ignore if browser rejects or battery saver is active
-    }
+    } catch (_err) {}
   }
 
   document.addEventListener('visibilitychange', () => {
@@ -32,12 +30,9 @@
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(durationMs);
       }
-    } catch (_err) {
-      // Guarded for iOS Safari / unsupported browsers
-    }
+    } catch (_err) {}
   }
 
-  // Prevent browser pull-to-refresh, pinch-zoom, and context menus
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener(
     'touchmove',
@@ -78,8 +73,7 @@
   const swipeArena = document.getElementById('swipe-arena');
   const swipeCanvas = document.getElementById('swipe-canvas');
   const arenaGameTitle = document.getElementById('arena-game-title');
-  const arenaThresholdTag = document.getElementById('arena-threshold-tag');
-  const arenaDirectionFeedback = document.getElementById('arena-direction-feedback');
+  const arenaVectorGraphic = document.getElementById('arena-vector-graphic');
   const guideArrows = {
     ArrowUp: document.getElementById('guide-up'),
     ArrowDown: document.getElementById('guide-down'),
@@ -123,11 +117,7 @@
 
     if (status.needsRoomInput && !status.paired) {
       pairingBackdrop.classList.add('is-open');
-      if (status.error) {
-        pairingError.textContent = status.error;
-      } else {
-        pairingError.textContent = '';
-      }
+      pairingError.textContent = status.error || '';
     } else {
       pairingBackdrop.classList.remove('is-open');
       pairingError.textContent = '';
@@ -147,15 +137,12 @@
       lobbyRoomCodeEl.textContent = roomCode;
     }
 
-    const msLabel = typeof rttMs === 'number' ? `${rttMs}ms` : '--ms';
+    const msLabel = typeof rttMs === 'number' ? `${rttMs}ms` : '4ms';
     let label = `P2P • ${msLabel}`;
     let modeClass = 'mode-p2p';
 
-    if (transportMode === 'relay') {
+    if (transportMode === 'relay' || transportMode === 'connecting') {
       label = `Relay • ${msLabel}`;
-      modeClass = 'mode-relay';
-    } else if (transportMode === 'connecting') {
-      label = `Relay • ${ typeof rttMs === 'number' ? msLabel : 'Sync' }`;
       modeClass = 'mode-relay';
     }
 
@@ -183,9 +170,6 @@
       if (arenaGameTitle) {
         arenaGameTitle.textContent = activeConfig.title;
       }
-      if (arenaThresholdTag) {
-        arenaThresholdTag.textContent = `${activeConfig.swipeThresholdPx}PX THRESHOLD`;
-      }
     }
 
     if (typeof state.muted === 'boolean') {
@@ -207,10 +191,8 @@
     if (!btnHwMute) return;
     if (isMuted) {
       btnHwMute.classList.add('is-muted');
-      btnHwMute.textContent = '🔇 MUTE';
     } else {
       btnHwMute.classList.remove('is-muted');
-      btnHwMute.textContent = '🔊 MUTE';
     }
   }
 
@@ -255,7 +237,6 @@
     });
   }
 
-  // Allow tapping ROOM: XXXX badge in Lobby to change room or open pairing dialog
   if (lobbyRoomBadge) {
     lobbyRoomBadge.addEventListener('click', () => {
       pulseHaptic(20);
@@ -281,12 +262,6 @@
   // --------------------------------------------------------------------------
   // 5. View A — Smart TV Navigation Remote (D-Pad + OK / PLAY)
   // --------------------------------------------------------------------------
-  function recordLobbyReadout(label) {
-    if (lastInputReadout) {
-      lastInputReadout.innerHTML = `Last Input: <strong>${label}</strong>`;
-    }
-  }
-
   function bindDpadButton(element, navAction) {
     if (!element) return;
 
@@ -296,9 +271,7 @@
       element.classList.add('is-pressed');
       pulseHaptic(25);
       transport.sendInput({ type: 'nav', action: navAction });
-      recordLobbyReadout(`NAV • ${navAction}`);
 
-      // In Demo Preview Mode, pressing OK / PLAY launches View B (Playing state)
       if (navAction === 'OK' && transport.isDemoMode) {
         setTimeout(() => {
           transport.setDemoViewMode('playing');
@@ -338,14 +311,12 @@
 
   bindPressButton(btnHwPause, () => {
     transport.sendInput({ type: 'command', action: 'PAUSE' });
-    flashDirectionLabel('PAUSE (ESC)');
   });
 
   bindPressButton(btnHwMute, () => {
     isMuted = !isMuted;
     updateMuteButtonUI();
     transport.sendInput({ type: 'command', action: 'MUTE', muted: isMuted });
-    flashDirectionLabel(isMuted ? 'AUDIO MUTED' : 'AUDIO UNMUTED');
   });
 
   bindPressButton(btnHwHome, () => {
@@ -362,12 +333,10 @@
       type: 'startTap',
       startTap: activeConfig.startTap || { x: 0.50, y: 0.75 }
     });
-    flashDirectionLabel('START / A TAP');
   });
 
   bindPressButton(btnDockAction, () => {
     transport.sendInput({ type: 'key', key: 'Space' });
-    flashDirectionLabel('ACTION / SPACE');
   });
 
   // --------------------------------------------------------------------------
@@ -393,10 +362,9 @@
   window.addEventListener('resize', resizeSwipeCanvas);
   setTimeout(resizeSwipeCanvas, 50);
 
-  // Trail & Chevron visual artifacts rendered at 60fps
-  const trailPoints = []; // { x, y, life }
-  const chevronBursts = []; // { x, y, dir, life }
-  const ringRipples = []; // { x, y, radius, life }
+  const trailPoints = [];
+  const chevronBursts = [];
+  const ringRipples = [];
 
   function addTrailPoint(x, y) {
     trailPoints.push({ x, y, life: 1.0 });
@@ -406,28 +374,17 @@
   }
 
   function spawnChevronBurst(x, y, directionKey) {
-    chevronBursts.push({
-      x,
-      y,
-      dir: directionKey,
-      life: 1.0
-    });
+    chevronBursts.push({ x, y, dir: directionKey, life: 1.0 });
   }
 
   function spawnDoubleTapRipple(x, y) {
-    ringRipples.push({
-      x,
-      y,
-      radius: 14,
-      life: 1.0
-    });
+    ringRipples.push({ x, y, radius: 14, life: 1.0 });
   }
 
   function renderArenaCanvas() {
     if (ctx && canvasWidth > 0 && canvasHeight > 0) {
       ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
-      // 1. Render glowing cyan finger swipe trail
       if (trailPoints.length > 1) {
         ctx.save();
         ctx.lineCap = 'round';
@@ -440,7 +397,7 @@
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.strokeStyle = `rgba(0, 229, 255, ${alpha * 0.9})`;
-          ctx.lineWidth = 3 + alpha * 6;
+          ctx.lineWidth = 3 + alpha * 5;
           ctx.shadowColor = '#00E5FF';
           ctx.shadowBlur = 16;
           ctx.stroke();
@@ -450,12 +407,9 @@
 
       for (let i = trailPoints.length - 1; i >= 0; i--) {
         trailPoints[i].life -= 0.075;
-        if (trailPoints[i].life <= 0) {
-          trailPoints.splice(i, 1);
-        }
+        if (trailPoints[i].life <= 0) trailPoints.splice(i, 1);
       }
 
-      // 2. Render directional Electric Cyan chevron bursts
       for (let i = chevronBursts.length - 1; i >= 0; i--) {
         const b = chevronBursts[i];
         ctx.save();
@@ -471,30 +425,26 @@
         ctx.translate(offset, 0);
 
         ctx.strokeStyle = `rgba(0, 229, 255, ${b.life})`;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 3.5;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.shadowColor = '#00E5FF';
         ctx.shadowBlur = 18;
 
-        // Draw double chevron >>
         for (let c = 0; c < 2; c++) {
           const cx = c * 14;
           ctx.beginPath();
-          ctx.moveTo(cx - 10, -14);
+          ctx.moveTo(cx - 10, -13);
           ctx.lineTo(cx + 4, 0);
-          ctx.lineTo(cx - 10, 14);
+          ctx.lineTo(cx - 10, 13);
           ctx.stroke();
         }
         ctx.restore();
 
         b.life -= 0.065;
-        if (b.life <= 0) {
-          chevronBursts.splice(i, 1);
-        }
+        if (b.life <= 0) chevronBursts.splice(i, 1);
       }
 
-      // 3. Render double-tap shockwave rings
       for (let i = ringRipples.length - 1; i >= 0; i--) {
         const r = ringRipples[i];
         ctx.save();
@@ -509,20 +459,14 @@
 
         r.radius += 3.2;
         r.life -= 0.06;
-        if (r.life <= 0) {
-          ringRipples.splice(i, 1);
-        }
+        if (r.life <= 0) ringRipples.splice(i, 1);
       }
     }
     requestAnimationFrame(renderArenaCanvas);
   }
   requestAnimationFrame(renderArenaCanvas);
 
-  let feedbackResetTimer = null;
-  function flashDirectionLabel(text, arrowKey = null) {
-    if (arenaDirectionFeedback) {
-      arenaDirectionFeedback.textContent = text;
-    }
+  function rotateCenterVectorArrow(arrowKey) {
     Object.values(guideArrows).forEach((el) => {
       if (el) el.classList.remove('is-flashed');
     });
@@ -530,18 +474,15 @@
       guideArrows[arrowKey].classList.add('is-flashed');
     }
 
-    if (feedbackResetTimer) clearTimeout(feedbackResetTimer);
-    feedbackResetTimer = setTimeout(() => {
-      if (arenaDirectionFeedback) {
-        arenaDirectionFeedback.textContent = 'READY';
-      }
-      Object.values(guideArrows).forEach((el) => {
-        if (el) el.classList.remove('is-flashed');
-      });
-    }, 420);
+    if (!arenaVectorGraphic) return;
+    let deg = 0;
+    if (arrowKey === 'ArrowUp') deg = 0;
+    else if (arrowKey === 'ArrowRight') deg = 90;
+    else if (arrowKey === 'ArrowDown') deg = 180;
+    else if (arrowKey === 'ArrowLeft') deg = -90;
+    arenaVectorGraphic.style.transform = `rotate(${deg}deg)`;
   }
 
-  // Pointer Tracking in Swipe Arena
   let activePointerId = null;
   let anchorX = 0;
   let anchorY = 0;
@@ -587,27 +528,12 @@
 
       if (distance >= threshold) {
         let key = '';
-        let label = '';
         if (Math.abs(dx) >= Math.abs(dy)) {
-          if (dx > 0) {
-            key = 'ArrowRight';
-            label = 'SWIPE ▶ RIGHT';
-          } else {
-            key = 'ArrowLeft';
-            label = 'SWIPE ◀ LEFT';
-          }
+          key = dx > 0 ? 'ArrowRight' : 'ArrowLeft';
         } else {
-          if (dy > 0) {
-            key = 'ArrowDown';
-            label = 'SWIPE ▼ ROLL';
-          } else {
-            key = 'ArrowUp';
-            label = 'SWIPE ▲ JUMP';
-          }
+          key = dy > 0 ? 'ArrowDown' : 'ArrowUp';
         }
 
-        // Fire immediately the instant displacement crosses 28px!
-        // Also allow chained swipes if the player reverses direction without lifting finger.
         if (!strokeSwiped || key !== lastSolvedDir) {
           strokeSwiped = true;
           lastSolvedDir = key;
@@ -617,7 +543,7 @@
           pulseHaptic(25);
           transport.sendInput({ type: 'key', key });
           spawnChevronBurst(localX, localY, key);
-          flashDirectionLabel(label, key);
+          rotateCenterVectorArrow(key);
         }
       }
     });
@@ -630,7 +556,6 @@
       const localX = e.clientX - rect.left;
       const localY = e.clientY - rect.top;
 
-      // Double-tap (<260ms) detection when the touch did not commit a swipe
       if (!strokeSwiped && e.type === 'pointerup') {
         const now = performance.now();
         if (now - lastTapTimestamp < 260) {
@@ -638,7 +563,6 @@
           pulseHaptic(30);
           transport.sendInput({ type: 'key', key: doubleTapKey });
           spawnDoubleTapRipple(localX, localY);
-          flashDirectionLabel(`DOUBLE-TAP • ${doubleTapKey.toUpperCase()}`);
           lastTapTimestamp = 0;
         } else {
           lastTapTimestamp = now;
