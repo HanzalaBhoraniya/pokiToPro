@@ -83,12 +83,13 @@
 
   // Demo mode switchers
   const demoSwitchToSwipeBtn = document.getElementById('demo-switch-to-swipe');
+  const demoSwitchToOneBtn = document.getElementById('demo-switch-to-onebtn');
   const demoSwitchToDpadBtn = document.getElementById('demo-switch-to-dpad');
   const demoSwitchToGyroBtn = document.getElementById('demo-switch-to-gyro');
   const demoCycleModeBtn = document.getElementById('demo-cycle-mode-btn');
   const demoGyroBackBtn = document.getElementById('demo-gyro-back-btn');
 
-  // Portrait playing containers (Swipe Arena vs In-Game D-Pad)
+  // Portrait playing containers (Swipe Arena, In-Game D-Pad, One-Button Arena)
   const swipeArena = document.getElementById('swipe-arena');
   const swipeCanvas = document.getElementById('swipe-canvas');
   const arenaGameTitle = document.getElementById('arena-game-title');
@@ -104,12 +105,27 @@
   const dpadGameTitle = document.getElementById('dpad-game-title');
   const ingameDpadUpLabel = document.getElementById('ingame-dpad-up-label');
 
+  const oneButtonArena = document.getElementById('one-button-arena');
+  const oneBtnCanvas = document.getElementById('onebtn-canvas');
+  const oneBtnMainLabel = document.getElementById('onebtn-main-label');
+  const oneBtnSubLabel = document.getElementById('onebtn-sub-label');
+  const oneBtnGameTitle = document.getElementById('onebtn-game-title');
+  const oneBtnGuides = {
+    ArrowUp: document.getElementById('onebtn-guide-up'),
+    ArrowDown: document.getElementById('onebtn-guide-down'),
+    ArrowLeft: document.getElementById('onebtn-guide-left'),
+    ArrowRight: document.getElementById('onebtn-guide-right')
+  };
+
   // Portrait hardware utility & dock buttons
   const btnHwPause = document.getElementById('btn-hw-pause');
   const btnHwMute = document.getElementById('btn-hw-mute');
   const btnHwHome = document.getElementById('btn-hw-home');
+  const actionDock = document.getElementById('action-dock');
   const btnDockStart = document.getElementById('btn-dock-start');
   const btnDockAction = document.getElementById('btn-dock-action');
+  const oneButtonDock = document.getElementById('one-button-dock');
+  const btnOneBtnStart = document.getElementById('btn-onebtn-start');
 
   // Landscape Steering Cockpit elements (Mode A: Gyro Wheel & Mode B: 2-Arrow Pedals)
   const gyroHeaderModePrefix = document.getElementById('gyro-header-mode-prefix');
@@ -163,6 +179,8 @@
     title: 'SUBWAY SURFERS',
     controllerType: 'swipe-4way',
     defaultSteerMode: 'gyro',
+    primaryKey: 'Space',
+    primaryLabel: 'TAP / HOLD',
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
     holdMode: false,
@@ -196,13 +214,23 @@
       startTap: { x: 0.50, y: 0.75 },
       keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }
     },
-    dpad: {
+    onebtn: {
       id: 'stickman-hook',
       title: 'Stickman Hook',
-      controllerType: 'dpad',
-      holdMode: true,
+      controllerType: 'one-button',
+      primaryKey: 'Space',
+      primaryLabel: 'TAP / HOLD',
+      swipeThresholdPx: 32,
       startTap: { x: 0.50, y: 0.74 },
-      keys: { up: 'Space', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
+      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
+    },
+    dpad: {
+      id: 'crossy-road',
+      title: 'Crossy Road',
+      controllerType: 'dpad',
+      holdMode: false,
+      startTap: { x: 0.50, y: 0.78 },
+      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
     },
     gyro: {
       id: 'tunnel-rush',
@@ -315,6 +343,7 @@
     const showDemo = Boolean(status.isDemo || transport.isDemoMode);
     [
       demoSwitchToSwipeBtn,
+      demoSwitchToOneBtn,
       demoSwitchToDpadBtn,
       demoSwitchToGyroBtn,
       demoCycleModeBtn,
@@ -358,6 +387,8 @@
         title: (state.game.title || 'SUBWAY SURFERS').toUpperCase(),
         controllerType: state.game.controllerType || 'swipe-4way',
         defaultSteerMode: state.game.defaultSteerMode || 'gyro',
+        primaryKey: state.game.primaryKey || 'Space',
+        primaryLabel: state.game.primaryLabel || 'TAP / HOLD',
         swipeThresholdPx: Number(state.game.swipeThresholdPx) || 28,
         doubleTapKey: state.game.doubleTapKey || 'Space',
         holdMode: Boolean(state.game.holdMode),
@@ -376,6 +407,11 @@
 
       if (arenaGameTitle) arenaGameTitle.textContent = activeConfig.title;
       if (dpadGameTitle) dpadGameTitle.textContent = activeConfig.title;
+      if (oneBtnGameTitle) oneBtnGameTitle.textContent = activeConfig.title;
+      if (oneBtnMainLabel) oneBtnMainLabel.textContent = activeConfig.primaryLabel;
+      if (oneBtnSubLabel) {
+        oneBtnSubLabel.textContent = `${String(activeConfig.primaryKey || 'SPACE').toUpperCase()} • ACTION`;
+      }
       if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
       if (gyroPedalRightLabel) {
         gyroPedalRightLabel.textContent = activeConfig.rightPedalLabel;
@@ -420,14 +456,28 @@
       tryLockOrientation('portrait');
       viewPlaying.classList.add('is-active');
 
-      if (cType === 'dpad') {
+      if (cType === 'one-button') {
         if (swipeArena) swipeArena.style.display = 'none';
+        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
+        if (actionDock) actionDock.style.display = 'none';
+        if (oneButtonArena) oneButtonArena.style.display = 'flex';
+        if (oneButtonDock) oneButtonDock.style.display = 'flex';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
+        resizeOneBtnCanvas();
+      } else if (cType === 'dpad') {
+        if (swipeArena) swipeArena.style.display = 'none';
+        if (oneButtonArena) oneButtonArena.style.display = 'none';
+        if (oneButtonDock) oneButtonDock.style.display = 'none';
         if (ingameDpadArena) ingameDpadArena.style.display = 'flex';
+        if (actionDock) actionDock.style.display = 'flex';
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY GYRO WHEEL ▶';
       } else {
         if (ingameDpadArena) ingameDpadArena.style.display = 'none';
+        if (oneButtonArena) oneButtonArena.style.display = 'none';
+        if (oneButtonDock) oneButtonDock.style.display = 'none';
         if (swipeArena) swipeArena.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
+        if (actionDock) actionDock.style.display = 'flex';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY 1-BTN ▶';
         resizeSwipeCanvas();
       }
     }
@@ -513,6 +563,9 @@
   if (demoSwitchToSwipeBtn) {
     demoSwitchToSwipeBtn.addEventListener('click', () => launchDemoPreset('swipe'));
   }
+  if (demoSwitchToOneBtn) {
+    demoSwitchToOneBtn.addEventListener('click', () => launchDemoPreset('onebtn'));
+  }
   if (demoSwitchToDpadBtn) {
     demoSwitchToDpadBtn.addEventListener('click', () => launchDemoPreset('dpad'));
   }
@@ -523,6 +576,8 @@
     demoCycleModeBtn.addEventListener('click', () => {
       const cType = String(activeConfig.controllerType || '').toLowerCase();
       if (cType === 'swipe-4way') {
+        launchDemoPreset('onebtn');
+      } else if (cType === 'one-button') {
         launchDemoPreset('dpad');
       } else {
         launchDemoPreset('gyro');
@@ -646,6 +701,7 @@
   bindCommandButton(btnGyroHome, handleHomeCommand);
 
   bindCommandButton(btnDockStart, handleStartTapCommand);
+  bindCommandButton(btnOneBtnStart, handleStartTapCommand);
   bindCommandButton(btnGyroStart, handleStartTapCommand);
   bindCommandButton(btnArrowModeStart, handleStartTapCommand);
 
@@ -822,7 +878,228 @@
   }
 
   // --------------------------------------------------------------------------
-  // 8. View B1 — Upper 72% Swipe Arena (28px Instant Swipe + Double-Tap Space + Cyan Trail)
+  // 8. View B4 — One-Button Giant Tap/Hold Pad + Swipe-for-Menu-Arrows Engine
+  // --------------------------------------------------------------------------
+  const oneBtnCtx = oneBtnCanvas ? oneBtnCanvas.getContext('2d') : null;
+  let oneBtnCanvasW = 0;
+  let oneBtnCanvasH = 0;
+
+  function resizeOneBtnCanvas() {
+    if (!oneButtonArena || !oneBtnCanvas) return;
+    const rect = oneButtonArena.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    oneBtnCanvasW = rect.width;
+    oneBtnCanvasH = rect.height;
+    oneBtnCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    oneBtnCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    if (oneBtnCtx) {
+      oneBtnCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  window.addEventListener('resize', resizeOneBtnCanvas);
+  setTimeout(resizeOneBtnCanvas, 60);
+
+  const oneBtnTrails = [];
+  const oneBtnRipples = [];
+  let oneBtnRafId = null;
+
+  function scheduleOneBtnRender() {
+    if (oneBtnRafId === null) {
+      oneBtnRafId = requestAnimationFrame(renderOneBtnCanvas);
+    }
+  }
+
+  function addOneBtnTrailPoint(x, y) {
+    oneBtnTrails.push({ x, y, life: 1.0 });
+    if (oneBtnTrails.length > 26) {
+      oneBtnTrails.shift();
+    }
+    scheduleOneBtnRender();
+  }
+
+  function spawnOneBtnShockwave(x, y) {
+    oneBtnRipples.push({ x, y, radius: 18, life: 1.0 });
+    scheduleOneBtnRender();
+  }
+
+  function renderOneBtnCanvas() {
+    oneBtnRafId = null;
+    if (oneBtnCtx && oneBtnCanvasW > 0 && oneBtnCanvasH > 0) {
+      oneBtnCtx.clearRect(0, 0, oneBtnCanvasW, oneBtnCanvasH);
+
+      if (oneBtnTrails.length > 1) {
+        oneBtnCtx.save();
+        oneBtnCtx.lineCap = 'round';
+        oneBtnCtx.lineJoin = 'round';
+        for (let i = 1; i < oneBtnTrails.length; i++) {
+          const p0 = oneBtnTrails[i - 1];
+          const p1 = oneBtnTrails[i];
+          const alpha = Math.max(0, p1.life);
+          oneBtnCtx.beginPath();
+          oneBtnCtx.moveTo(p0.x, p0.y);
+          oneBtnCtx.lineTo(p1.x, p1.y);
+          oneBtnCtx.strokeStyle = `rgba(0, 229, 255, ${alpha * 0.9})`;
+          oneBtnCtx.lineWidth = 3 + alpha * 5;
+          oneBtnCtx.shadowColor = '#00E5FF';
+          oneBtnCtx.shadowBlur = 16;
+          oneBtnCtx.stroke();
+        }
+        oneBtnCtx.restore();
+      }
+
+      for (let i = oneBtnTrails.length - 1; i >= 0; i--) {
+        oneBtnTrails[i].life -= 0.08;
+        if (oneBtnTrails[i].life <= 0) oneBtnTrails.splice(i, 1);
+      }
+
+      for (let i = oneBtnRipples.length - 1; i >= 0; i--) {
+        const r = oneBtnRipples[i];
+        oneBtnCtx.save();
+        oneBtnCtx.beginPath();
+        oneBtnCtx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        oneBtnCtx.strokeStyle = `rgba(0, 229, 255, ${r.life * 0.85})`;
+        oneBtnCtx.lineWidth = 3;
+        oneBtnCtx.shadowColor = '#00E5FF';
+        oneBtnCtx.shadowBlur = 16;
+        oneBtnCtx.stroke();
+        oneBtnCtx.restore();
+
+        r.radius += 4.2;
+        r.life -= 0.065;
+        if (r.life <= 0) oneBtnRipples.splice(i, 1);
+      }
+    }
+
+    if (oneBtnTrails.length > 0 || oneBtnRipples.length > 0) {
+      scheduleOneBtnRender();
+    }
+  }
+
+  function flashOneBtnChevron(guideKey) {
+    Object.values(oneBtnGuides).forEach((el) => {
+      if (el) el.classList.remove('is-flashed');
+    });
+    if (guideKey && oneBtnGuides[guideKey]) {
+      oneBtnGuides[guideKey].classList.add('is-flashed');
+      setTimeout(() => {
+        if (oneBtnGuides[guideKey]) {
+          oneBtnGuides[guideKey].classList.remove('is-flashed');
+        }
+      }, 320);
+    }
+  }
+
+  if (oneButtonArena) {
+    let oneBtnPointerId = null;
+    let oneBtnStartX = 0;
+    let oneBtnStartY = 0;
+    let isPrimaryHeld = false;
+    let heldPrimaryKey = 'Space';
+    let swipeTriggered = false;
+
+    oneButtonArena.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (oneBtnPointerId !== null && oneBtnPointerId !== e.pointerId) {
+        return;
+      }
+      try {
+        oneButtonArena.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      oneBtnPointerId = e.pointerId;
+
+      requestScreenWakeLock();
+      pulseHaptic(25);
+      oneButtonArena.classList.add('is-pressed');
+
+      const rect = oneButtonArena.getBoundingClientRect();
+      oneBtnStartX = e.clientX - rect.left;
+      oneBtnStartY = e.clientY - rect.top;
+      swipeTriggered = false;
+
+      heldPrimaryKey = activeConfig.primaryKey || 'Space';
+      isPrimaryHeld = true;
+      transport.sendInput({ type: 'keyDown', key: heldPrimaryKey });
+
+      spawnOneBtnShockwave(oneBtnStartX, oneBtnStartY);
+      addOneBtnTrailPoint(oneBtnStartX, oneBtnStartY);
+    });
+
+    oneButtonArena.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== oneBtnPointerId) return;
+      e.preventDefault();
+
+      const rect = oneButtonArena.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      const localY = e.clientY - rect.top;
+      addOneBtnTrailPoint(localX, localY);
+
+      const dx = localX - oneBtnStartX;
+      const dy = localY - oneBtnStartY;
+      const distance = Math.hypot(dx, dy);
+      const threshold = Number(activeConfig.swipeThresholdPx) || 32;
+
+      if (distance >= threshold && !swipeTriggered) {
+        swipeTriggered = true;
+
+        // Immediately release primary key so Space is never held during a menu swipe
+        if (isPrimaryHeld) {
+          transport.sendInput({ type: 'keyUp', key: heldPrimaryKey });
+          isPrimaryHeld = false;
+        }
+        oneButtonArena.classList.remove('is-pressed');
+
+        let guideKey = '';
+        let arrowKey = '';
+        const k = activeConfig.keys || {};
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          if (dx > 0) {
+            guideKey = 'ArrowRight';
+            arrowKey = k.right || 'ArrowRight';
+          } else {
+            guideKey = 'ArrowLeft';
+            arrowKey = k.left || 'ArrowLeft';
+          }
+        } else if (dy > 0) {
+          guideKey = 'ArrowDown';
+          arrowKey = k.down || 'ArrowDown';
+        } else {
+          guideKey = 'ArrowUp';
+          arrowKey = k.up || 'ArrowUp';
+        }
+
+        pulseHaptic(20);
+        transport.sendInput({ type: 'key', key: arrowKey });
+        flashOneBtnChevron(guideKey);
+      }
+    });
+
+    const endOneBtnPointer = (e) => {
+      if (
+        oneBtnPointerId !== null &&
+        e &&
+        e.pointerId !== undefined &&
+        e.pointerId !== oneBtnPointerId
+      ) {
+        return;
+      }
+      oneBtnPointerId = null;
+      oneButtonArena.classList.remove('is-pressed');
+
+      if (isPrimaryHeld) {
+        transport.sendInput({ type: 'keyUp', key: heldPrimaryKey });
+        isPrimaryHeld = false;
+      }
+      swipeTriggered = false;
+    };
+
+    oneButtonArena.addEventListener('pointerup', endOneBtnPointer);
+    oneButtonArena.addEventListener('pointercancel', endOneBtnPointer);
+    oneButtonArena.addEventListener('lostpointercapture', endOneBtnPointer);
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. View B1 — Upper 72% Swipe Arena (28px Instant Swipe + Double-Tap Space + Cyan Trail)
   // --------------------------------------------------------------------------
   const ctx = swipeCanvas ? swipeCanvas.getContext('2d') : null;
   let canvasWidth = 0;

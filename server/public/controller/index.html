@@ -47,6 +47,14 @@
             <button
               type="button"
               class="demo-switch-btn"
+              id="demo-switch-to-onebtn"
+              style="display: none"
+            >
+              1-BTN ▶
+            </button>
+            <button
+              type="button"
+              class="demo-switch-btn"
               id="demo-switch-to-dpad"
               style="display: none"
             >
@@ -58,7 +66,7 @@
               id="demo-switch-to-gyro"
               style="display: none"
             >
-              TRY GYRO WHEEL ▶
+              GYRO ▶
             </button>
             <div class="room-badge tabular" id="lobby-room-badge" title="Tap to change Room Code">
               ROOM: <span id="lobby-room-code">ABCD</span>
@@ -109,7 +117,7 @@
       </section>
 
       <!-- ===================================================================
-           VIEW B1 & B2 — PORTRAIT IN-GAME CONTROLLERS (swipe-4way & dpad)
+           VIEW B1, B2 & B4 — PORTRAIT IN-GAME CONTROLLERS (swipe-4way, dpad, one-button)
            =================================================================== -->
       <section class="view-layer" id="view-playing" aria-label="In-Game Portrait Controller">
         <header class="top-strip">
@@ -124,7 +132,7 @@
               id="demo-cycle-mode-btn"
               style="display: none"
             >
-              TRY GYRO WHEEL ▶
+              TRY 1-BTN ▶
             </button>
           </div>
 
@@ -212,13 +220,40 @@
             </div>
           </div>
 
-          <!-- Lower 28% — Console Action Dock -->
-          <div class="action-dock">
+          <!-- Upper 76% Option 3: One-Button Giant Tap/Hold Pad + Swipe-for-Menu-Arrows (controllerType === 'one-button') -->
+          <div class="one-button-arena" id="one-button-arena" style="display: none">
+            <canvas class="onebtn-canvas" id="onebtn-canvas"></canvas>
+
+            <span class="edge-chevron up" id="onebtn-guide-up" aria-hidden="true">▲</span>
+            <span class="edge-chevron down" id="onebtn-guide-down" aria-hidden="true">▼</span>
+            <span class="edge-chevron left" id="onebtn-guide-left" aria-hidden="true">◀</span>
+            <span class="edge-chevron right" id="onebtn-guide-right" aria-hidden="true">▶</span>
+
+            <div class="onebtn-center-ring" id="onebtn-center-ring">
+              <span class="onebtn-main-label" id="onebtn-main-label">TAP / HOLD</span>
+              <span class="onebtn-sub-label" id="onebtn-sub-label">SPACE • ACTION</span>
+            </div>
+
+            <div class="arena-hud-bottom">
+              HOLD TO PLAY • SWIPE FOR MENU ARROWS • <span id="onebtn-game-title">STICKMAN HOOK</span>
+            </div>
+          </div>
+
+          <!-- Lower 28% — 2-Button Console Action Dock (swipe-4way & dpad) -->
+          <div class="action-dock" id="action-dock">
             <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
               <span class="dock-btn-main">START / A</span>
             </button>
             <button type="button" class="dock-btn dock-btn-action" id="btn-dock-action">
               <span class="dock-btn-main">ACTION / B</span>
+            </button>
+          </div>
+
+          <!-- Lower 24% — Full-Width One-Button Dock (controllerType === 'one-button') -->
+          <div class="one-button-dock" id="one-button-dock" style="display: none">
+            <button type="button" class="onebtn-start-btn" id="btn-onebtn-start">
+              <span class="onebtn-start-main">START / A</span>
+              <span class="onebtn-start-sub">PLAY • RETRY TAP</span>
             </button>
           </div>
         </div>

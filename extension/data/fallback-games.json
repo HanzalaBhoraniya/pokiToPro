@@ -110,14 +110,16 @@
     "slug": "stickman-hook",
     "title": "Stickman Hook",
     "url": "https://poki.com/en/g/stickman-hook",
-    "controllerType": "dpad",
-    "holdMode": true,
+    "controllerType": "one-button",
+    "primaryKey": "Space",
+    "primaryLabel": "TAP / HOLD",
+    "swipeThresholdPx": 32,
     "startTap": {
       "x": 0.50,
       "y": 0.74
     },
     "keys": {
-      "up": "Space",
+      "up": "ArrowUp",
       "down": "ArrowDown",
       "left": "ArrowLeft",
       "right": "ArrowRight",
@@ -131,14 +133,16 @@
     "slug": "jetpack-joyride",
     "title": "Jetpack Joyride",
     "url": "https://poki.com/en/g/jetpack-joyride",
-    "controllerType": "dpad",
-    "holdMode": true,
+    "controllerType": "one-button",
+    "primaryKey": "Space",
+    "primaryLabel": "TAP / HOLD",
+    "swipeThresholdPx": 32,
     "startTap": {
       "x": 0.50,
       "y": 0.76
     },
     "keys": {
-      "up": "Space",
+      "up": "ArrowUp",
       "down": "ArrowDown",
       "left": "ArrowLeft",
       "right": "ArrowRight",
@@ -152,14 +156,16 @@
     "slug": "neon-challenge-legends",
     "title": "Neon Challenge Legends",
     "url": "https://poki.com/en/g/neon-challenge-legends",
-    "controllerType": "dpad",
-    "holdMode": true,
+    "controllerType": "one-button",
+    "primaryKey": "Space",
+    "primaryLabel": "TAP / HOLD",
+    "swipeThresholdPx": 32,
     "startTap": {
       "x": 0.50,
       "y": 0.72
     },
     "keys": {
-      "up": "Space",
+      "up": "ArrowUp",
       "down": "ArrowDown",
       "left": "ArrowLeft",
       "right": "ArrowRight",

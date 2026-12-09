@@ -47,6 +47,8 @@
     title: 'Subway Surfers',
     controllerType: 'swipe-4way',
     defaultSteerMode: 'gyro',
+    primaryKey: 'Space',
+    primaryLabel: 'TAP / HOLD',
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
     holdMode: false,

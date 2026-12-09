@@ -239,12 +239,18 @@
       /* Controller Profiles Strip */
       .profiles-grid {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 16px;
         margin-bottom: 48px;
       }
 
-      @media (max-width: 820px) {
+      @media (max-width: 920px) {
+        .profiles-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 560px) {
         .profiles-grid {
           grid-template-columns: 1fr;
         }
@@ -277,6 +283,10 @@
 
       .profile-tag.violet {
         color: #A78BFA;
+      }
+
+      .profile-tag.amber {
+        color: #F59E0B;
       }
 
       .profile-title {
@@ -446,6 +456,15 @@
         </div>
 
         <div class="profile-box">
+          <span class="profile-tag amber">Portrait • 1-Btn + Swipe</span>
+          <div class="profile-title">One-Button Arcade (Hold + Swipe Arrows)</div>
+          <p class="profile-text">
+            Giant zero-lag tap/hold Space pad with swipe-for-menu-arrows override for
+            <em>Stickman Hook</em>, <em>Jetpack Joyride</em>, and <em>Neon Challenge</em>.
+          </p>
+        </div>
+
+        <div class="profile-box">
           <span class="profile-tag emerald">Landscape • Gyro / Arrows</span>
           <div class="profile-title">45°–90° Gyro Wheel &amp; 2-Arrow Pedals</div>
           <p class="profile-text">
@@ -456,11 +475,10 @@
 
         <div class="profile-box">
           <span class="profile-tag violet">Portrait • Arcade D-Pad</span>
-          <div class="profile-title">Tactile 4-Way &amp; Continuous Hold</div>
+          <div class="profile-title">Tactile 4-Way Hopper D-Pad</div>
           <p class="profile-text">
-            Zero-latency press-and-hold physics and crisp directional taps for
-            <em>Stickman Hook</em>, <em>Jetpack Joyride</em>, <em>Crossy Road</em>, and
-            <em>Neon Challenge Legends</em>.
+            Crisp 4-directional arcade hops and quick lateral dodges tailored for
+            <em>Crossy Road</em>.
           </p>
         </div>
       </section>
@@ -490,13 +508,15 @@
           grid.innerHTML = games
             .map((g) => {
               const badge =
-                g.controllerType === 'swipe-4way'
-                  ? 'SWIPE'
-                  : g.controllerType === 'steer-2way'
-                    ? 'GYRO / ARROWS'
-                    : g.controllerType === 'gyro-steer'
-                      ? 'GYRO'
-                      : 'D-PAD';
+                g.controllerType === 'one-button'
+                  ? '1-BTN • SWIPE'
+                  : g.controllerType === 'swipe-4way'
+                    ? 'SWIPE'
+                    : g.controllerType === 'steer-2way'
+                      ? 'GYRO / ARROWS'
+                      : g.controllerType === 'gyro-steer'
+                        ? 'GYRO'
+                        : 'D-PAD';
               const safeTitle = escapeHtml(g.title);
               const safeThumb = escapeHtml(g.thumbnail);
               const safeBadge = escapeHtml(badge);
