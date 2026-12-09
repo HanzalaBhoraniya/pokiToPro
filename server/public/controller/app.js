@@ -111,41 +111,50 @@
   const btnDockStart = document.getElementById('btn-dock-start');
   const btnDockAction = document.getElementById('btn-dock-action');
 
-  // Landscape Gyro Cockpit elements
+  // Landscape Steering Cockpit elements (Mode A: Gyro Wheel & Mode B: 2-Arrow Pedals)
+  const gyroHeaderModePrefix = document.getElementById('gyro-header-mode-prefix');
   const gyroGameTitle = document.getElementById('gyro-game-title');
-  const btnGyroSens = document.getElementById('btn-gyro-sens');
-  const btnGyroRecenter = document.getElementById('btn-gyro-recenter');
+  const btnSteerModeToggle = document.getElementById('btn-steer-mode-toggle');
   const btnGyroPause = document.getElementById('btn-gyro-pause');
   const btnGyroMute = document.getElementById('btn-gyro-mute');
   const btnGyroHome = document.getElementById('btn-gyro-home');
   const btnGyroStart = document.getElementById('btn-gyro-start');
   const btnGyroBoost = document.getElementById('btn-gyro-boost');
+  const gyroPedalRightLabel = document.getElementById('gyro-pedal-right-label');
   const gyroDialCircle = document.getElementById('gyro-dial-circle');
+  const gyroSectorLeft = document.getElementById('gyro-sector-left');
+  const gyroSectorRight = document.getElementById('gyro-sector-right');
   const gyroHorizonRotor = document.getElementById('gyro-horizon-rotor');
   const gyroDegreeReadout = document.getElementById('gyro-degree-readout');
   const gyroIndLeft = document.getElementById('gyro-ind-left');
   const gyroIndRight = document.getElementById('gyro-ind-right');
   const btnGyroIosPerm = document.getElementById('btn-gyro-ios-perm');
 
-  // --------------------------------------------------------------------------
-  // 3. Initialize Transport & Gyro Engine
-  // --------------------------------------------------------------------------
-  const SENSITIVITY_STEPS = [1.2, 1.6, 2.0, 2.5, 3.0];
-  const SENS_STORAGE_KEY = 'p2p_gyro_sens';
+  // Mode B (steerMode === 'arrows') Landscape 2-Arrow Cockpit elements
+  const btnSteerLeft = document.getElementById('btn-steer-left');
+  const btnSteerRight = document.getElementById('btn-steer-right');
+  const btnArrowModeStart = document.getElementById('btn-arrow-mode-start');
+  const btnArrowModeBoost = document.getElementById('btn-arrow-mode-boost');
+  const arrowModeRightLabel = document.getElementById('arrow-mode-right-label');
 
-  function loadSavedSensitivity() {
+  // --------------------------------------------------------------------------
+  // 3. Initialize Transport, Dual-Mode Steer Switcher & 45°–90° Gyro Engine
+  // --------------------------------------------------------------------------
+  const STEER_MODE_STORAGE_KEY = 'p2p_steer_mode';
+
+  function loadSavedSteerMode() {
     try {
-      const raw = parseFloat(localStorage.getItem(SENS_STORAGE_KEY) || '');
-      if (SENSITIVITY_STEPS.includes(raw)) {
-        return raw;
+      const saved = localStorage.getItem(STEER_MODE_STORAGE_KEY);
+      if (saved === 'gyro' || saved === 'arrows') {
+        return saved;
       }
     } catch (_e) {}
     return null;
   }
 
-  function saveSensitivity(val) {
+  function saveSteerMode(mode) {
     try {
-      localStorage.setItem(SENS_STORAGE_KEY, String(val));
+      localStorage.setItem(STEER_MODE_STORAGE_KEY, mode === 'arrows' ? 'arrows' : 'gyro');
     } catch (_e) {}
   }
 
@@ -153,12 +162,13 @@
     id: 'subway-surfers',
     title: 'SUBWAY SURFERS',
     controllerType: 'swipe-4way',
+    defaultSteerMode: 'gyro',
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
     holdMode: false,
-    deadzoneDeg: 2.5,
-    maxSteerDeg: 18,
-    sensitivity: 2.0,
+    deadzoneDeg: 45,
+    maxSteerDeg: 90,
+    rightPedalLabel: 'SELECT / B',
     startTap: { x: 0.50, y: 0.75 },
     keys: {
       up: 'ArrowUp',
@@ -174,6 +184,7 @@
     keys: { ...BASE_ACTIVE_CONFIG.keys }
   };
   let isMuted = false;
+  let currentSteerMode = loadSavedSteerMode() || 'gyro';
 
   const DEMO_PRESETS = {
     swipe: {
@@ -196,10 +207,11 @@
     gyro: {
       id: 'tunnel-rush',
       title: 'Tunnel Rush',
-      controllerType: 'gyro-steer',
-      deadzoneDeg: 2.5,
-      maxSteerDeg: 18,
-      sensitivity: 2.0,
+      controllerType: 'steer-2way',
+      defaultSteerMode: 'gyro',
+      deadzoneDeg: 45,
+      maxSteerDeg: 90,
+      rightPedalLabel: 'SELECT / B',
       startTap: { x: 0.50, y: 0.72 },
       keys: { left: 'ArrowLeft', right: 'ArrowRight', boost: 'Space' }
     }
@@ -221,7 +233,7 @@
     onSendKey: (packet) => {
       transport.sendInput(packet);
     },
-    onSteerUpdate: ({ angleDeg, visualAngleDeg, direction, sensitivity }) => {
+    onSteerUpdate: ({ angleDeg, visualAngleDeg, direction }) => {
       if (gyroHorizonRotor) {
         gyroHorizonRotor.style.transform = `rotate(${visualAngleDeg}deg)`;
       }
@@ -229,24 +241,57 @@
         const sign = angleDeg >= 0 ? '+' : '';
         gyroDegreeReadout.textContent = `${sign}${angleDeg}°`;
       }
+      const isLeft = direction === 'LEFT';
+      const isRight = direction === 'RIGHT';
       if (gyroIndLeft) {
-        gyroIndLeft.classList.toggle('is-active', direction === 'LEFT');
+        gyroIndLeft.classList.toggle('is-active', isLeft);
       }
       if (gyroIndRight) {
-        gyroIndRight.classList.toggle('is-active', direction === 'RIGHT');
+        gyroIndRight.classList.toggle('is-active', isRight);
       }
-      if (btnGyroSens && typeof sensitivity === 'number') {
-        btnGyroSens.textContent = `SENS: ${sensitivity.toFixed(1)}x`;
+      if (gyroSectorLeft) {
+        gyroSectorLeft.classList.toggle('is-active', isLeft);
+      }
+      if (gyroSectorRight) {
+        gyroSectorRight.classList.toggle('is-active', isRight);
       }
     }
   });
 
-  // Apply persisted sensitivity preference from localStorage on startup
-  const initialSavedSens = loadSavedSensitivity();
-  if (initialSavedSens !== null) {
-    gyroEngine.setSensitivity(initialSavedSens);
-    if (btnGyroSens) {
-      btnGyroSens.textContent = `SENS: ${initialSavedSens.toFixed(1)}x`;
+  function applySteerModeUI(mode, isGyroViewActive) {
+    const normalizedMode = mode === 'arrows' ? 'arrows' : 'gyro';
+    currentSteerMode = normalizedMode;
+
+    if (viewGyro) {
+      viewGyro.setAttribute('data-steer-mode', normalizedMode);
+    }
+    if (btnSteerModeToggle) {
+      btnSteerModeToggle.textContent =
+        normalizedMode === 'arrows' ? 'MODE: ARROWS' : 'MODE: GYRO';
+    }
+    if (gyroHeaderModePrefix) {
+      gyroHeaderModePrefix.textContent =
+        normalizedMode === 'arrows' ? '2-ARROW STEER' : 'GYRO WHEEL';
+    }
+
+    if (!isGyroViewActive) {
+      gyroEngine.stop();
+      return;
+    }
+
+    if (normalizedMode === 'gyro') {
+      if (window.GyroSteeringController.needsIOSPermission()) {
+        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'flex';
+      } else {
+        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
+      }
+      gyroEngine.start();
+      // In Demo Preview Mode, default the steering wheel to +55° so the 45°–90° right sector glow is immediately visible
+      if (transport.isDemoMode && !gyroEngine.hasSensorEvents) {
+        gyroEngine.setManualTilt(55);
+      }
+    } else {
+      gyroEngine.stop();
     }
   }
 
@@ -312,12 +357,13 @@
         ...state.game,
         title: (state.game.title || 'SUBWAY SURFERS').toUpperCase(),
         controllerType: state.game.controllerType || 'swipe-4way',
+        defaultSteerMode: state.game.defaultSteerMode || 'gyro',
         swipeThresholdPx: Number(state.game.swipeThresholdPx) || 28,
         doubleTapKey: state.game.doubleTapKey || 'Space',
         holdMode: Boolean(state.game.holdMode),
-        deadzoneDeg: Number(state.game.deadzoneDeg) || 2.5,
-        maxSteerDeg: Number(state.game.maxSteerDeg) || 18,
-        sensitivity: Number(state.game.sensitivity) || 2.0,
+        deadzoneDeg: Number(state.game.deadzoneDeg) || 45,
+        maxSteerDeg: Number(state.game.maxSteerDeg) || 90,
+        rightPedalLabel: state.game.rightPedalLabel || 'SELECT / B',
         startTap: {
           ...BASE_ACTIVE_CONFIG.startTap,
           ...(state.game.startTap || {})
@@ -331,14 +377,17 @@
       if (arenaGameTitle) arenaGameTitle.textContent = activeConfig.title;
       if (dpadGameTitle) dpadGameTitle.textContent = activeConfig.title;
       if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
+      if (gyroPedalRightLabel) {
+        gyroPedalRightLabel.textContent = activeConfig.rightPedalLabel;
+      }
+      if (arrowModeRightLabel) {
+        arrowModeRightLabel.textContent = activeConfig.rightPedalLabel;
+      }
       if (ingameDpadUpLabel) {
         ingameDpadUpLabel.textContent =
           activeConfig.keys.up === 'Space' ? 'JUMP / HOOK' : 'UP';
       }
       gyroEngine.configure(activeConfig);
-      if (btnGyroSens) {
-        btnGyroSens.textContent = `SENS: ${gyroEngine.sensitivity.toFixed(1)}x`;
-      }
     }
 
     if (typeof state.muted === 'boolean') {
@@ -360,19 +409,12 @@
 
     const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
 
-    if (cType === 'gyro-steer') {
+    if (cType === 'steer-2way' || cType === 'gyro-steer') {
       tryLockOrientation('landscape');
       viewGyro.classList.add('is-active');
-      if (window.GyroSteeringController.needsIOSPermission()) {
-        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'flex';
-      } else {
-        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
-      }
-      gyroEngine.start();
-      // In Demo Preview Mode, default the steering wheel to +15° right steer showcase
-      if (transport.isDemoMode && !gyroEngine.hasSensorEvents) {
-        gyroEngine.setManualTilt(15);
-      }
+      const preferredMode =
+        loadSavedSteerMode() || activeConfig.defaultSteerMode || 'gyro';
+      applySteerModeUI(preferredMode, true);
     } else {
       gyroEngine.stop();
       tryLockOrientation('portrait');
@@ -538,7 +580,7 @@
   bindLobbyDpadButton(document.getElementById('dpad-ok'), 'OK');
 
   // --------------------------------------------------------------------------
-  // 6. Shared Hardware Utility Strip & Hold-Safe Buttons (Portrait & Gyro)
+  // 6. Shared Hardware Utility Strip & Hold-Safe Buttons (Portrait & Landscape)
   // --------------------------------------------------------------------------
   function bindCommandButton(element, onFire) {
     if (!element) return;
@@ -605,6 +647,7 @@
 
   bindCommandButton(btnDockStart, handleStartTapCommand);
   bindCommandButton(btnGyroStart, handleStartTapCommand);
+  bindCommandButton(btnArrowModeStart, handleStartTapCommand);
 
   /**
    * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/lostpointercapture
@@ -669,7 +712,7 @@
     element.addEventListener('lostpointercapture', releaseKey);
   }
 
-  // Action / B and Boost / B support continuous hold (keyDown -> keyUp)
+  // Action / B and SELECT / B support continuous hold (keyDown -> keyUp)
   bindHoldableKeyButton(
     btnDockAction,
     () => (activeConfig.keys && activeConfig.keys.action) || 'Space',
@@ -678,6 +721,23 @@
   bindHoldableKeyButton(
     btnGyroBoost,
     () => (activeConfig.keys && activeConfig.keys.boost) || 'Space',
+    true
+  );
+  bindHoldableKeyButton(
+    btnArrowModeBoost,
+    () => (activeConfig.keys && activeConfig.keys.boost) || 'Space',
+    true
+  );
+
+  // Mode B (steerMode === 'arrows') Left & Right Arrow Pedals (continuous hold keyDown/keyUp)
+  bindHoldableKeyButton(
+    btnSteerLeft,
+    () => (activeConfig.keys && activeConfig.keys.left) || 'ArrowLeft',
+    true
+  );
+  bindHoldableKeyButton(
+    btnSteerRight,
+    () => (activeConfig.keys && activeConfig.keys.right) || 'ArrowRight',
     true
   );
 
@@ -700,26 +760,19 @@
   );
 
   // --------------------------------------------------------------------------
-  // 7. View B3 — Landscape Gyro Cockpit Controls (SENS Quick-Cycle, RECENTER, iOS Permission, Dial Drag)
+  // 7. View B3 — Landscape Steering Cockpit Controls (MODE: GYRO / ARROWS Toggle, iOS Permission, Dial Drag)
   // --------------------------------------------------------------------------
-  if (btnGyroSens) {
-    btnGyroSens.addEventListener('pointerdown', (e) => {
+  if (btnSteerModeToggle) {
+    btnSteerModeToggle.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      pulseHaptic(20);
-      const current = Number(gyroEngine.sensitivity) || 2.0;
-      const idx = SENSITIVITY_STEPS.findIndex((s) => Math.abs(s - current) < 0.05);
-      const nextSens = SENSITIVITY_STEPS[(idx + 1) % SENSITIVITY_STEPS.length];
-      gyroEngine.setSensitivity(nextSens);
-      saveSensitivity(nextSens);
-      btnGyroSens.textContent = `SENS: ${nextSens.toFixed(1)}x`;
-    });
-  }
-
-  if (btnGyroRecenter) {
-    btnGyroRecenter.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+      requestScreenWakeLock();
       pulseHaptic(25);
-      gyroEngine.recenter();
+      // Immediately release any held steering keys when switching modes
+      transport.sendInput({ type: 'releaseAll' });
+      const nextMode = currentSteerMode === 'gyro' ? 'arrows' : 'gyro';
+      saveSteerMode(nextMode);
+      const isActive = viewGyro ? viewGyro.classList.contains('is-active') : false;
+      applySteerModeUI(nextMode, isActive);
     });
   }
 
@@ -729,12 +782,14 @@
       const granted = await gyroEngine.requestPermission();
       if (granted) {
         btnGyroIosPerm.style.display = 'none';
-        gyroEngine.start();
+        if (currentSteerMode === 'gyro') {
+          gyroEngine.start();
+        }
       }
     });
   }
 
-  // Interactive drag on the 156px attitude dial for desktop preview testing
+  // Interactive drag on the 156px attitude dial for desktop preview testing (-90° to +90°)
   if (gyroDialCircle) {
     let dialPointerId = null;
     let dialStartX = 0;
@@ -752,7 +807,7 @@
     gyroDialCircle.addEventListener('pointermove', (e) => {
       if (e.pointerId !== dialPointerId) return;
       const dx = e.clientX - dialStartX;
-      const simulatedDeg = Math.max(-28, Math.min(28, Math.round(dx * 0.45)));
+      const simulatedDeg = Math.max(-90, Math.min(90, Math.round(dx * 0.9)));
       gyroEngine.setManualTilt(simulatedDeg);
     });
 

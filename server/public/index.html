@@ -446,11 +446,11 @@
         </div>
 
         <div class="profile-box">
-          <span class="profile-tag emerald">Landscape • Gyro Wheel</span>
-          <div class="profile-title">Racing-Wheel Gyroscope Cockpit</div>
+          <span class="profile-tag emerald">Landscape • Gyro / Arrows</span>
+          <div class="profile-title">45°–90° Gyro Wheel &amp; 2-Arrow Pedals</div>
           <p class="profile-text">
-            Tilt your phone horizontally like a steering wheel with live degree telemetry and
-            one-tap recenter calibration for <em>Tunnel Rush</em>.
+            Gravity-leveled 0° horizontal neutral with 45°–90° shaded-sector gyro steering—or switch
+            instantly to dual left/right arrow thumb pedals for <em>Tunnel Rush</em>.
           </p>
         </div>
 
@@ -492,9 +492,11 @@
               const badge =
                 g.controllerType === 'swipe-4way'
                   ? 'SWIPE'
-                  : g.controllerType === 'gyro-steer'
-                    ? 'GYRO'
-                    : 'D-PAD';
+                  : g.controllerType === 'steer-2way'
+                    ? 'GYRO / ARROWS'
+                    : g.controllerType === 'gyro-steer'
+                      ? 'GYRO'
+                      : 'D-PAD';
               const safeTitle = escapeHtml(g.title);
               const safeThumb = escapeHtml(g.thumbnail);
               const safeBadge = escapeHtml(badge);

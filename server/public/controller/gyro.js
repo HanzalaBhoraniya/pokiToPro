@@ -1,9 +1,13 @@
 /**
- * Poki to Pro — High-Reflex Landscape Racing-Wheel Gyroscope Engine (gyro.js)
- * - Sub-degree floating-point steering precision (no Math.round threshold lag)
- * - Live sensitivity gain multiplier (1.2x - 3.0x, default 2.0x)
- * - Angular Velocity Wrist-Flick Assist (|degPerSec| > 110 triggers steering at 1.2°)
- * - Source keyDown deduplication so identical consecutive keyDown packets are never sent twice
+ * Poki to Pro — Gravity-Leveled 45°–90° Shaded-Sector Gyroscope Engine (gyro.js)
+ * - Uses absolute gravity-referenced landscape roll (event.beta when angle === 90,
+ *   -event.beta when angle === -90 || 270) so holding the phone horizontal is always 0° Neutral
+ *   with zero manual recenter button needed
+ * - Clamps wheelTilt to [-90°, +90°]
+ * - Upper region (-45° < wheelTilt < +45°) is NEUTRAL (releases active steering keys)
+ * - Lower-left shaded sector (wheelTilt <= -45° toward -90°) holds ArrowLeft (keyDown)
+ * - Lower-right shaded sector (wheelTilt >= +45° toward +90°) holds ArrowRight (keyDown)
+ * - Emits true 1:1 angleDeg (-90 to +90) to rotate the 156px dial needle across the shaded sectors
  */
 (function () {
   class GyroSteeringController {
@@ -12,49 +16,26 @@
       this.onSendKey = options.onSendKey || (() => {});
 
       this.enabled = false;
-      this.deadzoneDeg = 2.5;
-      this.maxSteerDeg = 18;
-      this.sensitivity = 2.0;
-      this.userSensitivityOverride = null;
+      this.deadzoneDeg = 45;
+      this.maxSteerDeg = 90;
       this.leftKey = 'ArrowLeft';
       this.rightKey = 'ArrowRight';
 
       this.rawTiltDeg = 0;
-      this.zeroOffsetDeg = 0;
       this.calibratedDeg = 0;
       this.activeSteerDir = null; // 'LEFT' | 'RIGHT' | null
       this.activeHeldKey = null;
       this.hasSensorEvents = false;
 
-      this._lastSampleTime = 0;
-      this._lastRawDiff = 0;
-
       this._boundHandleOrientation = this._handleOrientation.bind(this);
     }
 
     configure(gameConfig = {}) {
-      this.deadzoneDeg = Number(gameConfig.deadzoneDeg) || 2.5;
-      this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 18;
-      if (this.userSensitivityOverride !== null) {
-        this.sensitivity = this.userSensitivityOverride;
-      } else {
-        this.sensitivity = Number(gameConfig.sensitivity) || 2.0;
-      }
+      this.deadzoneDeg = Number(gameConfig.deadzoneDeg) || 45;
+      this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 90;
       const keys = gameConfig.keys || {};
       this.leftKey = keys.left || 'ArrowLeft';
       this.rightKey = keys.right || 'ArrowRight';
-    }
-
-    setSensitivity(multiplier) {
-      const parsed = Number(multiplier);
-      if (!Number.isFinite(parsed) || parsed <= 0) return;
-      this.sensitivity = parsed;
-      this.userSensitivityOverride = parsed;
-      if (this.enabled) {
-        this._processTilt(this.rawTiltDeg, 0);
-      } else {
-        this._emitVisualUpdate();
-      }
     }
 
     static needsIOSPermission() {
@@ -79,8 +60,6 @@
     start() {
       if (this.enabled) return;
       this.enabled = true;
-      this._lastSampleTime = 0;
-      this._lastRawDiff = 0;
       window.addEventListener('deviceorientation', this._boundHandleOrientation, true);
       this._emitVisualUpdate();
     }
@@ -94,21 +73,13 @@
       this._emitVisualUpdate();
     }
 
-    recenter() {
-      this.zeroOffsetDeg = this.rawTiltDeg;
-      this._lastRawDiff = 0;
-      this._lastSampleTime = performance.now();
-      this._processTilt(this.rawTiltDeg, 0);
-    }
-
     /**
      * Manual tilt override (used when dragging the 156px wheel dial on desktop preview)
      */
     setManualTilt(deg) {
       if (!this.enabled) return;
-      this.zeroOffsetDeg = 0;
-      this.rawTiltDeg = deg / (this.sensitivity || 1);
-      this._processTilt(this.rawTiltDeg, 0);
+      this.rawTiltDeg = deg;
+      this._processTilt(deg);
     }
 
     _getScreenAngle() {
@@ -125,10 +96,6 @@
       return window.innerWidth > window.innerHeight ? 90 : 0;
     }
 
-    _unwrapDeltaDeg(rawDeg) {
-      return ((((rawDeg - this.zeroOffsetDeg) + 180) % 360) + 360) % 360 - 180;
-    }
-
     _handleOrientation(event) {
       if (!this.enabled) return;
       if (event.beta === null && event.gamma === null) return;
@@ -138,8 +105,8 @@
       const beta = Number(event.beta) || 0;
       const gamma = Number(event.gamma) || 0;
 
-      // In Landscape (90° or -90°/270°), tilting the phone like a steering wheel
-      // rotates along the beta axis. Invert sign for 270/-90 so left tilt is always negative.
+      // In Landscape (90° or -90°/270°), holding the phone horizontally gives 0° along beta.
+      // Invert sign for 270/-90 so tilting left is always negative [-90..0] and right is [+0..+90].
       let wheelTilt = 0;
       if (angle === 90) {
         wheelTilt = beta;
@@ -151,56 +118,30 @@
       }
 
       this.rawTiltDeg = wheelTilt;
-
-      const now = performance.now();
-      const rawDiff = this._unwrapDeltaDeg(wheelTilt);
-      let degPerSec = 0;
-      if (this._lastSampleTime > 0) {
-        const dtSec = (now - this._lastSampleTime) / 1000;
-        if (dtSec > 0.002 && dtSec < 0.25) {
-          degPerSec = ((rawDiff - this._lastRawDiff) / dtSec) * this.sensitivity;
-        }
-      }
-      this._lastSampleTime = now;
-      this._lastRawDiff = rawDiff;
-
-      this._processTilt(wheelTilt, degPerSec);
+      this._processTilt(wheelTilt);
     }
 
-    _processTilt(rawDeg, degPerSec = 0) {
-      const rawDiff = this._unwrapDeltaDeg(rawDeg);
-      let delta = rawDiff * this.sensitivity;
+    _processTilt(rawDeg) {
+      const maxLim = this.maxSteerDeg || 90;
+      let clampedTilt = Number(rawDeg) || 0;
+      if (clampedTilt > maxLim) clampedTilt = maxLim;
+      if (clampedTilt < -maxLim) clampedTilt = -maxLim;
 
-      const clampLim = Math.max(45, this.maxSteerDeg * 2);
-      if (delta > clampLim) delta = clampLim;
-      if (delta < -clampLim) delta = -clampLim;
+      this.calibratedDeg = clampedTilt;
 
-      // Keep exact floating-point calibratedDeg for instant sub-degree threshold checks
-      this.calibratedDeg = delta;
-
-      const FLICK_VELOCITY_THRESHOLD = 110;
-      const FLICK_MIN_ANGLE_DEG = 1.2;
-
+      const threshold = this.deadzoneDeg || 45;
       let nextDir = null;
-      if (
-        delta <= -this.deadzoneDeg ||
-        (degPerSec < -FLICK_VELOCITY_THRESHOLD && delta <= -FLICK_MIN_ANGLE_DEG) ||
-        (this.activeSteerDir === 'LEFT' && delta <= -FLICK_MIN_ANGLE_DEG && degPerSec <= 25)
-      ) {
+      if (clampedTilt <= -threshold) {
         nextDir = 'LEFT';
-      } else if (
-        delta >= this.deadzoneDeg ||
-        (degPerSec > FLICK_VELOCITY_THRESHOLD && delta >= FLICK_MIN_ANGLE_DEG) ||
-        (this.activeSteerDir === 'RIGHT' && delta >= FLICK_MIN_ANGLE_DEG && degPerSec >= -25)
-      ) {
+      } else if (clampedTilt >= threshold) {
         nextDir = 'RIGHT';
       }
 
       if (nextDir !== this.activeSteerDir) {
-        // Release previous steering key
+        // Release previous steering key when returning to the [-45°, +45°] neutral sector
         this._releaseActiveSteer();
 
-        // Press new steering key if outside deadzone or flick threshold (deduplicated)
+        // Fire keyDown when entering the 45°–90° shaded activation sector
         if (nextDir === 'LEFT') {
           this.activeSteerDir = 'LEFT';
           if (this.activeHeldKey !== this.leftKey) {
@@ -242,7 +183,7 @@
         visualAngleDeg: clampedVisual,
         direction: this.activeSteerDir, // 'LEFT' | 'RIGHT' | null
         deadzoneDeg: this.deadzoneDeg,
-        sensitivity: this.sensitivity
+        maxSteerDeg: this.maxSteerDeg
       });
     }
   }

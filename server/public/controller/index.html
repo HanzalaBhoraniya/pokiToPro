@@ -225,13 +225,18 @@
       </section>
 
       <!-- ===================================================================
-           VIEW B3 — LANDSCAPE GYRO RACING-WHEEL COCKPIT (controllerType === 'gyro-steer')
-           Strict 2-Row 844x390 Layout: 48px Header + 3-Column Horizontal Cockpit
+           VIEW B3 — LANDSCAPE STEERING COCKPIT (controllerType === 'steer-2way' | 'gyro-steer')
+           Strict 2-Row 844x390 Layout: 48px Header + Dual-Mode (GYRO Wheel vs 2-Arrow Pedals)
            =================================================================== -->
-      <section class="view-layer" id="view-gyro" aria-label="Landscape Gyro Steering Wheel">
+      <section
+        class="view-layer"
+        id="view-gyro"
+        data-steer-mode="gyro"
+        aria-label="Landscape Steering Controller"
+      >
         <!-- Non-blocking Portrait Hint Banner when window.innerHeight > window.innerWidth -->
         <div class="gyro-rotate-banner" id="gyro-rotate-banner">
-          <span>↻ Rotate Phone Horizontally for Wheel Mode (or drag dial to steer)</span>
+          <span>↻ Rotate Phone Horizontally for Landscape Steering Cockpit</span>
         </div>
 
         <!-- Row 1: 48px Slim Landscape Header -->
@@ -242,7 +247,8 @@
               <span id="gyro-ping-text">P2P • 4ms</span>
             </div>
             <span class="gyro-header-title">
-              GYRO WHEEL • <strong id="gyro-game-title">TUNNEL RUSH</strong>
+              <span id="gyro-header-mode-prefix">GYRO WHEEL</span> •
+              <strong id="gyro-game-title">TUNNEL RUSH</strong>
             </span>
           </div>
 
@@ -257,18 +263,11 @@
             </button>
             <button
               type="button"
-              class="gyro-sens-btn tabular"
-              id="btn-gyro-sens"
-              title="Tap to cycle steering sensitivity"
+              class="gyro-mode-toggle-btn"
+              id="btn-steer-mode-toggle"
+              title="Switch between Gyro Wheel and Left/Right Arrow Pedals"
             >
-              SENS: 2.0x
-            </button>
-            <button type="button" class="gyro-recenter-btn" id="btn-gyro-recenter">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <circle cx="12" cy="12" r="3"></circle>
-              </svg>
-              <span>RECENTER</span>
+              MODE: GYRO
             </button>
             <button type="button" class="hw-icon-btn gyro-hw-icon" id="btn-gyro-pause" aria-label="Pause Game">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -288,8 +287,8 @@
           </div>
         </header>
 
-        <!-- Row 2: Main 3-Column Horizontal Cockpit (25% START / A | 50% Steering Dial | 25% BOOST / B) -->
-        <div class="gyro-cockpit">
+        <!-- Row 2 (Mode A: steerMode === 'gyro'): 3-Column Horizontal Cockpit (25% START / A | 50% Shaded-Sector Dial | 25% SELECT / B) -->
+        <div class="gyro-cockpit" id="gyro-mode-cockpit">
           <!-- Left Thumb Pedal (25% width, full height) -->
           <button type="button" class="gyro-pedal gyro-pedal-start" id="btn-gyro-start">
             <span class="gyro-pedal-label">START / A</span>
@@ -299,17 +298,46 @@
           <div class="gyro-dial-housing" id="gyro-dial-housing">
             <span class="gyro-flank-indicator left" id="gyro-ind-left">◀ LEFT</span>
 
-            <!-- 156px Circular Attitude Dial -->
-            <div class="gyro-dial-circle" id="gyro-dial-circle" title="Tilt phone or drag dial left/right to steer">
-              <div class="gyro-dial-crosshair-v"></div>
-              <div class="gyro-dial-crosshair-h"></div>
+            <!-- 156px Circular Attitude Dial with 0° Horizontal Reference & 45°–90° Shaded Activation Sectors -->
+            <div
+              class="gyro-dial-circle"
+              id="gyro-dial-circle"
+              title="Hold phone horizontal (0°) for Neutral; bend 45°–90° left or right to steer"
+            >
+              <svg
+                class="gyro-sector-svg"
+                viewBox="0 0 156 156"
+                width="156"
+                height="156"
+                aria-hidden="true"
+              >
+                <!-- Left 45°–90° Shaded Activation Wedge (-45° to -90°) -->
+                <path
+                  id="gyro-sector-left"
+                  class="gyro-sector-wedge"
+                  d="M 78 78 L 78 152 A 74 74 0 0 1 25.67 130.33 Z"
+                />
+                <!-- Right 45°–90° Shaded Activation Wedge (+45° to +90°) -->
+                <path
+                  id="gyro-sector-right"
+                  class="gyro-sector-wedge"
+                  d="M 78 78 L 130.33 130.33 A 74 74 0 0 1 78 152 Z"
+                />
+                <!-- Vertical 90° Axis Line -->
+                <line x1="78" y1="6" x2="78" y2="150" class="gyro-ref-line-90" />
+                <!-- Horizontal 0° Neutral Gravity Reference Line -->
+                <line x1="6" y1="78" x2="150" y2="78" class="gyro-ref-line-0" />
+                <!-- Two 45° Diagonal Activation Threshold Lines -->
+                <line x1="25.67" y1="130.33" x2="130.33" y2="25.67" class="gyro-ref-line-45" />
+                <line x1="25.67" y1="25.67" x2="130.33" y2="130.33" class="gyro-ref-line-45" />
+              </svg>
 
               <!-- Rotating Electric Cyan Horizon Bar -->
               <div class="gyro-horizon-rotor" id="gyro-horizon-rotor">
                 <div class="gyro-horizon-bar"></div>
               </div>
 
-              <!-- Tabular Degree Readout -->
+              <!-- Tabular Degree Readout (-90° to +90°) -->
               <div class="gyro-degree-readout tabular" id="gyro-degree-readout">+0°</div>
 
               <!-- One-Tap iOS Motion Sensor Permission Overlay -->
@@ -328,7 +356,40 @@
 
           <!-- Right Thumb Pedal (25% width, full height) -->
           <button type="button" class="gyro-pedal gyro-pedal-boost" id="btn-gyro-boost">
-            <span class="gyro-pedal-label">BOOST / B</span>
+            <span class="gyro-pedal-label" id="gyro-pedal-right-label">SELECT / B</span>
+          </button>
+        </div>
+
+        <!-- Row 2 (Mode B: steerMode === 'arrows'): 3-Column Landscape 2-Arrow Cockpit (28% LEFT | 44% START/SELECT | 28% RIGHT) -->
+        <div class="arrows-cockpit" id="arrows-mode-cockpit">
+          <!-- Left Thumb Zone (28% width, full height): Holdable LEFT Arrow Pedal -->
+          <button type="button" class="steer-arrow-pedal" id="btn-steer-left" aria-label="Steer Left">
+            <span class="steer-arrow-icon">◀</span>
+            <span class="steer-arrow-text">LEFT</span>
+          </button>
+
+          <!-- Center Action Stack (44% width, full height): Top 50% START / A + Bottom 50% SELECT / B -->
+          <div class="steer-center-actions" id="steer-center-actions">
+            <button
+              type="button"
+              class="gyro-pedal gyro-pedal-start steer-center-btn"
+              id="btn-arrow-mode-start"
+            >
+              <span class="gyro-pedal-label">START / A</span>
+            </button>
+            <button
+              type="button"
+              class="gyro-pedal gyro-pedal-boost steer-center-btn"
+              id="btn-arrow-mode-boost"
+            >
+              <span class="gyro-pedal-label" id="arrow-mode-right-label">SELECT / B</span>
+            </button>
+          </div>
+
+          <!-- Right Thumb Zone (28% width, full height): Holdable RIGHT Arrow Pedal -->
+          <button type="button" class="steer-arrow-pedal" id="btn-steer-right" aria-label="Steer Right">
+            <span class="steer-arrow-icon">▶</span>
+            <span class="steer-arrow-text">RIGHT</span>
           </button>
         </div>
       </section>

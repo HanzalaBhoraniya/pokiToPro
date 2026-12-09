@@ -385,7 +385,8 @@
   function controllerBadgeLabel(controllerType) {
     const t = String(controllerType || '').toLowerCase();
     if (t.includes('swipe')) return 'SWIPE';
-    if (t.includes('gyro')) return 'GYRO';
+    if (t === 'steer-2way') return 'GYRO / ARROWS';
+    if (t.includes('gyro') || t.includes('steer')) return 'GYRO';
     return 'D-PAD';
   }
 

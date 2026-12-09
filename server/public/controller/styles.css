@@ -648,15 +648,15 @@ body {
   color: #FFFFFF;
 }
 
-.gyro-sens-btn,
-.gyro-recenter-btn {
+.gyro-mode-toggle-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   height: 30px;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: 999px;
-  background: rgba(0, 229, 255, 0.08);
+  background: rgba(0, 229, 255, 0.14);
   border: 1.5px solid var(--accent-cyan);
   color: var(--accent-cyan);
   font-family: var(--font-display);
@@ -665,16 +665,13 @@ body {
   letter-spacing: 0.06em;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 0 14px rgba(0, 229, 255, 0.2);
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.22);
+  transition: transform 90ms ease, background 120ms ease, color 120ms ease;
 }
 
-.gyro-sens-btn {
-  background: rgba(0, 229, 255, 0.14);
-  border-color: rgba(0, 229, 255, 0.65);
-}
-
-.gyro-sens-btn:active,
-.gyro-recenter-btn:active {
+.gyro-mode-toggle-btn:active,
+.gyro-mode-toggle-btn.is-pressed {
+  transform: scale(0.95);
   background: var(--accent-cyan);
   color: #09090B;
 }
@@ -690,7 +687,7 @@ body {
   font-size: 10px;
 }
 
-/* Row 2: Main 3-Column Horizontal Cockpit (25% | 50% | 25%) */
+/* Row 2 (Mode A: steerMode === 'gyro'): Main 3-Column Horizontal Cockpit (25% | 50% | 25%) */
 .gyro-cockpit {
   flex: 1;
   width: 100%;
@@ -700,6 +697,78 @@ body {
   grid-template-columns: 1fr 2fr 1fr;
   gap: 12px;
   align-items: stretch;
+}
+
+#view-gyro[data-steer-mode="arrows"] .gyro-cockpit {
+  display: none;
+}
+
+/* Row 2 (Mode B: steerMode === 'arrows'): 3-Column 2-Arrow Cockpit (28% | 44% | 28%) */
+.arrows-cockpit {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 14px 14px;
+  display: none;
+  grid-template-columns: 28fr 44fr 28fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+#view-gyro[data-steer-mode="arrows"] .arrows-cockpit {
+  display: grid;
+}
+
+.steer-arrow-pedal {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: var(--surface-carbon);
+  border: 2px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 28px rgba(0, 0, 0, 0.45),
+    0 0 22px rgba(0, 229, 255, 0.16);
+  transition: transform 80ms ease, background 100ms ease, color 100ms ease, box-shadow 100ms ease;
+}
+
+.steer-arrow-icon {
+  font-size: 32px;
+  line-height: 1;
+}
+
+.steer-arrow-text {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.steer-arrow-pedal:active,
+.steer-arrow-pedal.is-pressed {
+  transform: scale(0.96);
+  background: var(--accent-cyan);
+  color: #09090B;
+  box-shadow: 0 0 36px var(--accent-cyan-glow);
+}
+
+.steer-center-actions {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 10px;
+}
+
+.steer-center-btn {
+  width: 100%;
+  height: 100%;
 }
 
 .gyro-pedal {
@@ -782,7 +851,7 @@ body {
   transform: scale(1.08);
 }
 
-/* 156px Circular Attitude Dial */
+/* 156px Circular Attitude Dial with 45°–90° Shaded Activation Sectors */
 .gyro-dial-circle {
   position: relative;
   width: 156px;
@@ -792,10 +861,10 @@ body {
   border-radius: 50%;
   background: radial-gradient(
     circle at 50% 50%,
-    rgba(0, 229, 255, 0.12) 0%,
+    rgba(0, 229, 255, 0.1) 0%,
     #111116 74%
   );
-  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.7),
     0 0 28px rgba(0, 229, 255, 0.14);
@@ -803,23 +872,44 @@ body {
   align-items: center;
   justify-content: center;
   cursor: grab;
+  overflow: hidden;
 }
 
-.gyro-dial-crosshair-v,
-.gyro-dial-crosshair-h {
+.gyro-sector-svg {
   position: absolute;
-  background: rgba(255, 255, 255, 0.07);
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
-.gyro-dial-crosshair-v {
-  width: 1px;
-  height: 132px;
+.gyro-sector-wedge {
+  fill: rgba(0, 229, 255, 0.16);
+  stroke: rgba(0, 229, 255, 0.32);
+  stroke-width: 1;
+  transition: fill 90ms ease, filter 90ms ease, stroke 90ms ease;
 }
 
-.gyro-dial-crosshair-h {
-  height: 1px;
-  width: 132px;
+.gyro-sector-wedge.is-active {
+  fill: rgba(0, 229, 255, 0.48);
+  stroke: var(--accent-cyan);
+  filter: drop-shadow(0 0 12px rgba(0, 229, 255, 0.75));
+}
+
+.gyro-ref-line-90 {
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 1;
+}
+
+.gyro-ref-line-0 {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1.4;
+}
+
+.gyro-ref-line-45 {
+  stroke: rgba(0, 229, 255, 0.35);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
 }
 
 .gyro-horizon-rotor {
@@ -833,7 +923,7 @@ body {
 }
 
 .gyro-horizon-bar {
-  width: 118px;
+  width: 122px;
   height: 4px;
   border-radius: 999px;
   background: var(--accent-cyan);
@@ -858,12 +948,12 @@ body {
 
 .gyro-degree-readout {
   position: absolute;
-  bottom: 22px;
+  bottom: 18px;
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 800;
   color: var(--accent-cyan);
-  text-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.55);
   pointer-events: none;
 }
 

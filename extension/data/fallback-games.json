@@ -25,10 +25,11 @@
     "slug": "tunnel-rush",
     "title": "Tunnel Rush",
     "url": "https://poki.com/en/g/tunnel-rush",
-    "controllerType": "gyro-steer",
-    "deadzoneDeg": 2.5,
-    "maxSteerDeg": 18,
-    "sensitivity": 2.0,
+    "controllerType": "steer-2way",
+    "defaultSteerMode": "gyro",
+    "deadzoneDeg": 45,
+    "maxSteerDeg": 90,
+    "rightPedalLabel": "SELECT / B",
     "startTap": {
       "x": 0.50,
       "y": 0.72
