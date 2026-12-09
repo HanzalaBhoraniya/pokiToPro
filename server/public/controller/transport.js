@@ -78,16 +78,27 @@
         .replace(/[^A-Z]/g, '')
         .slice(0, 4);
       if (fromUrl.length === 4) {
-        sessionStorage.setItem('p2p_room', fromUrl);
+        try {
+          sessionStorage.setItem('p2p_room', fromUrl);
+          localStorage.setItem('p2p_room', fromUrl);
+        } catch (_e) {}
         return fromUrl;
       }
-      const fromStorage = (sessionStorage.getItem('p2p_room') || '')
+      const fromSession = (sessionStorage.getItem('p2p_room') || '')
         .trim()
         .toUpperCase()
         .replace(/[^A-Z]/g, '')
         .slice(0, 4);
-      if (fromStorage.length === 4) {
-        return fromStorage;
+      if (fromSession.length === 4) {
+        return fromSession;
+      }
+      const fromLocal = (localStorage.getItem('p2p_room') || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z]/g, '')
+        .slice(0, 4);
+      if (fromLocal.length === 4) {
+        return fromLocal;
       }
     } catch (_e) {
       // Ignore storage errors in restricted private contexts
@@ -160,7 +171,43 @@
       this.currentPingIntervalMs = PING_INTERVAL_LOBBY_MS;
 
       this._initSocket();
+      this._bindForegroundLifecycle();
       this._startPingLoop(PING_INTERVAL_LOBBY_MS);
+    }
+
+    /**
+     * Automatically reconnects signaling & silently re-joins the active room whenever the player
+     * returns from the phone's OS Home screen, app switcher, lock screen, or brief Wi-Fi blip.
+     */
+    _bindForegroundLifecycle() {
+      const handleResume = () => {
+        if (this.isDemoMode) return;
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        if (!this.roomCode || this.roomCode.length !== 4) return;
+
+        if (this.socket) {
+          if (!this.socket.connected) {
+            try {
+              this.socket.connect();
+            } catch (_e) {}
+          } else {
+            this.socket.emit('controller:join-room', {
+              roomCode: this.roomCode,
+              silentReconnect: true
+            });
+          }
+        }
+        this._sendPing();
+      };
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          handleResume();
+        }
+      });
+      window.addEventListener('pageshow', handleResume);
+      window.addEventListener('focus', handleResume);
+      window.addEventListener('online', handleResume);
     }
 
     /**
@@ -211,6 +258,7 @@
         this.isDemoMode = false;
         try {
           sessionStorage.setItem('p2p_room', code);
+          localStorage.setItem('p2p_room', code);
         } catch (_e) {}
 
         this.onPairingStatus({
@@ -229,6 +277,10 @@
       });
 
       this.socket.on('room:error', (payload = {}) => {
+        // If WebRTC P2P DataChannel is actively open, never kick the player to the pairing modal
+        if (this.isPaired && this.dataChannel && this.dataChannel.readyState === 'open') {
+          return;
+        }
         this.isPaired = false;
         this.onPairingStatus({
           paired: false,
@@ -246,6 +298,10 @@
       });
 
       this.socket.on('host:disconnected', () => {
+        // Keep active P2P DataChannel alive even if the host's signaling socket briefly cycles
+        if (this.dataChannel && this.dataChannel.readyState === 'open') {
+          return;
+        }
         this._cleanupPeerConnection();
         if (this.isPaired && !this.isDemoMode) {
           this._setTransportMode('relay', this.rttMs);
@@ -641,6 +697,21 @@
             encoded.bypassBackpressure
           );
           if (res.ok) {
+            // For critical control commands (HOME, PAUSE, MUTE), also send via Socket.IO relay
+            // as redundant belt-and-suspenders delivery (deduplicated on the PC host).
+            if (
+              compactPacket.type === 'command' &&
+              this.socket &&
+              this.socket.connected &&
+              this.isPaired &&
+              this.roomCode
+            ) {
+              this.socket.emit('relay:input', {
+                ...compactPacket,
+                roomCode: this.roomCode,
+                ts: Date.now()
+              });
+            }
             return { sent: true, transport: 'p2p-binary', packet: compactPacket };
           }
           if (res.reason === 'backpressure') {

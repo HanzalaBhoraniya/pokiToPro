@@ -36,10 +36,39 @@
     } catch (_e) {}
   }
 
+  const HAPTIC_STORAGE_KEY = 'p2p_haptic_ms';
+
+  function loadSavedHapticMs() {
+    try {
+      const raw = localStorage.getItem(HAPTIC_STORAGE_KEY);
+      if (raw !== null && raw !== '') {
+        const parsed = Number(raw);
+        if (parsed === 0 || parsed === 12 || parsed === 30) {
+          return parsed;
+        }
+      }
+    } catch (_e) {}
+    return 30;
+  }
+
+  let currentHapticMs = loadSavedHapticMs();
+
+  function saveHapticMs(ms) {
+    currentHapticMs = ms === 0 ? 0 : ms === 12 ? 12 : 30;
+    try {
+      localStorage.setItem(HAPTIC_STORAGE_KEY, String(currentHapticMs));
+    } catch (_e) {}
+  }
+
   function pulseHaptic(durationMs = 25) {
+    if (currentHapticMs <= 0) return;
+    const effectiveMs =
+      currentHapticMs === 12
+        ? Math.min(12, durationMs)
+        : Math.max(durationMs, currentHapticMs);
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(durationMs);
+        navigator.vibrate(effectiveMs);
       }
     } catch (_err) {}
   }
@@ -48,7 +77,9 @@
   document.addEventListener(
     'touchmove',
     (e) => {
-      if (e.target && e.target.tagName === 'INPUT') return;
+      if (e.target && (e.target.tagName === 'INPUT' || (typeof e.target.closest === 'function' && e.target.closest('#ctrl-settings-card')))) {
+        return;
+      }
       e.preventDefault();
     },
     { passive: false }
@@ -92,6 +123,7 @@
   // Portrait playing containers (Swipe Arena, In-Game D-Pad, One-Button Arena)
   const swipeArena = document.getElementById('swipe-arena');
   const swipeCanvas = document.getElementById('swipe-canvas');
+  const swipeMenuHint = document.getElementById('swipe-menu-hint');
   const arenaGameTitle = document.getElementById('arena-game-title');
   const arenaVectorGraphic = document.getElementById('arena-vector-graphic');
   const guideArrows = {
@@ -102,6 +134,8 @@
   };
 
   const ingameDpadArena = document.getElementById('ingame-dpad-arena');
+  const ingameDpadGrid = document.querySelector('.ingame-dpad-grid');
+  const dpadMenuHint = document.getElementById('dpad-menu-hint');
   const dpadGameTitle = document.getElementById('dpad-game-title');
   const ingameDpadUpLabel = document.getElementById('ingame-dpad-up-label');
 
@@ -109,6 +143,7 @@
   const oneBtnCanvas = document.getElementById('onebtn-canvas');
   const oneBtnMainLabel = document.getElementById('onebtn-main-label');
   const oneBtnSubLabel = document.getElementById('onebtn-sub-label');
+  const oneBtnMenuHint = document.getElementById('onebtn-menu-hint');
   const oneBtnGameTitle = document.getElementById('onebtn-game-title');
   const oneBtnGuides = {
     ArrowUp: document.getElementById('onebtn-guide-up'),
@@ -117,20 +152,32 @@
     ArrowRight: document.getElementById('onebtn-guide-right')
   };
 
-  // Portrait hardware utility & dock buttons
+  // Portrait hardware utility, tilt-swipe strip & dock buttons
+  const btnPortraitIosPerm = document.getElementById('btn-portrait-ios-perm');
+  const btnLaneRecenter = document.getElementById('btn-lane-recenter');
+  const btnTiltToggle = document.getElementById('btn-tilt-toggle');
+  const runnerLaneBar = document.getElementById('runner-lane-bar');
+  const laneSegLeft = document.getElementById('lane-seg-left');
+  const laneSegCenter = document.getElementById('lane-seg-center');
+  const laneSegRight = document.getElementById('lane-seg-right');
+  const btnControllerSettings = document.getElementById('btn-controller-settings');
   const btnHwPause = document.getElementById('btn-hw-pause');
   const btnHwMute = document.getElementById('btn-hw-mute');
   const btnHwHome = document.getElementById('btn-hw-home');
   const actionDock = document.getElementById('action-dock');
   const btnDockStart = document.getElementById('btn-dock-start');
+  const btnDockStartLabel = document.getElementById('btn-dock-start-label');
   const btnDockAction = document.getElementById('btn-dock-action');
+  const btnDockActionLabel = document.getElementById('btn-dock-action-label');
   const oneButtonDock = document.getElementById('one-button-dock');
   const btnOneBtnStart = document.getElementById('btn-onebtn-start');
+  const btnOneBtnStartLabel = document.getElementById('btn-onebtn-start-label');
 
   // Landscape Steering Cockpit elements (Mode A: Gyro Wheel & Mode B: 2-Arrow Pedals)
   const gyroHeaderModePrefix = document.getElementById('gyro-header-mode-prefix');
   const gyroGameTitle = document.getElementById('gyro-game-title');
   const btnSteerModeToggle = document.getElementById('btn-steer-mode-toggle');
+  const btnGyroSettings = document.getElementById('btn-gyro-settings');
   const btnGyroPause = document.getElementById('btn-gyro-pause');
   const btnGyroMute = document.getElementById('btn-gyro-mute');
   const btnGyroHome = document.getElementById('btn-gyro-home');
@@ -140,11 +187,57 @@
   const gyroDialCircle = document.getElementById('gyro-dial-circle');
   const gyroSectorLeft = document.getElementById('gyro-sector-left');
   const gyroSectorRight = document.getElementById('gyro-sector-right');
+  const gyroRefLineDiag1 = document.getElementById('gyro-ref-line-diag-1');
+  const gyroRefLineDiag2 = document.getElementById('gyro-ref-line-diag-2');
   const gyroHorizonRotor = document.getElementById('gyro-horizon-rotor');
   const gyroDegreeReadout = document.getElementById('gyro-degree-readout');
   const gyroIndLeft = document.getElementById('gyro-ind-left');
   const gyroIndRight = document.getElementById('gyro-ind-right');
   const btnGyroIosPerm = document.getElementById('btn-gyro-ios-perm');
+
+  // Menu Hints
+  const gyroMenuHint = document.getElementById('gyro-menu-hint');
+  const arrowsMenuHint = document.getElementById('arrows-menu-hint');
+
+  // Context-Aware Controller Settings Modal elements (#ctrl-settings-modal)
+  const ctrlSettingsModal = document.getElementById('ctrl-settings-modal');
+  const settingsModalTitle = document.getElementById('settings-modal-title');
+  const btnCloseCtrlSettings = document.getElementById('btn-close-ctrl-settings');
+  const settingsGroupSwipe = document.getElementById('settings-group-swipe');
+  const settingsGroupSteer = document.getElementById('settings-group-steer');
+  const settingsGroupRunner = document.getElementById('settings-group-runner');
+  const settingsGroupDpad = document.getElementById('settings-group-dpad');
+  const settingsGroupOneBtn = document.getElementById('settings-group-onebtn');
+
+  const setSwipeThreshold = document.getElementById('set-swipe-threshold');
+  const valSwipeThreshold = document.getElementById('val-swipe-threshold');
+  const setDoubleTap = document.getElementById('set-double-tap');
+  const setSwipeTrail = document.getElementById('set-swipe-trail');
+
+  const setSteerMode = document.getElementById('set-steer-mode');
+  const setSteerAngle = document.getElementById('set-steer-angle');
+  const valSteerAngle = document.getElementById('val-steer-angle');
+
+  const setRunnerTiltEnabled = document.getElementById('set-runner-tilt-enabled');
+  const setRunnerTiltAngle = document.getElementById('set-runner-tilt-angle');
+  const valRunnerTiltAngle = document.getElementById('val-runner-tilt-angle');
+  const setRunnerSwipeThreshold = document.getElementById('set-runner-swipe-threshold');
+  const valRunnerSwipeThreshold = document.getElementById('val-runner-swipe-threshold');
+  const btnRunnerResyncLane = document.getElementById('btn-runner-resync-lane');
+
+  const setDpadHold = document.getElementById('set-dpad-hold');
+  const setDpadSize = document.getElementById('set-dpad-size');
+
+  const setOneBtnSwipe = document.getElementById('set-onebtn-swipe');
+  const valOneBtnSwipe = document.getElementById('val-onebtn-swipe');
+
+  const setHapticLevel = document.getElementById('set-haptic-level');
+  const btnResetCtrlSettings = document.getElementById('btn-reset-ctrl-settings');
+
+  // Launch-Time Steering Mode Picker Overlay
+  const steerModePicker = document.getElementById('steer-mode-picker');
+  const btnPickGyro = document.getElementById('btn-pick-gyro');
+  const btnPickArrows = document.getElementById('btn-pick-arrows');
 
   // Mode B (steerMode === 'arrows') Landscape 2-Arrow Cockpit elements
   const btnSteerLeft = document.getElementById('btn-steer-left');
@@ -154,9 +247,10 @@
   const arrowModeRightLabel = document.getElementById('arrow-mode-right-label');
 
   // --------------------------------------------------------------------------
-  // 3. Initialize Transport, Dual-Mode Steer Switcher & 45°–90° Gyro Engine
+  // 3. Initialize Transport, Dual-Mode Steer Switcher & Dynamic Gyro Engine
   // --------------------------------------------------------------------------
   const STEER_MODE_STORAGE_KEY = 'p2p_steer_mode';
+  const GYRO_TRIGGER_STORAGE_KEY = 'p2p_gyro_trigger_deg';
 
   function loadSavedSteerMode() {
     try {
@@ -174,17 +268,48 @@
     } catch (_e) {}
   }
 
+  function clampTriggerAngleDeg(deg) {
+    const n = Number(deg);
+    if (!Number.isFinite(n)) return 35;
+    return Math.max(10, Math.min(65, Math.round(n)));
+  }
+
+  function loadSavedTriggerAngle(fallback = 35) {
+    try {
+      const saved = localStorage.getItem(GYRO_TRIGGER_STORAGE_KEY);
+      if (saved !== null && saved !== '') {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed)) {
+          return clampTriggerAngleDeg(parsed);
+        }
+      }
+    } catch (_e) {}
+    return clampTriggerAngleDeg(fallback);
+  }
+
+  function saveTriggerAngle(deg) {
+    try {
+      localStorage.setItem(GYRO_TRIGGER_STORAGE_KEY, String(clampTriggerAngleDeg(deg)));
+    } catch (_e) {}
+  }
+
   const BASE_ACTIVE_CONFIG = {
     id: 'subway-surfers',
     title: 'SUBWAY SURFERS',
     controllerType: 'swipe-4way',
     defaultSteerMode: 'gyro',
+    promptModeOnLaunch: true,
+    defaultTriggerAngleDeg: 35,
     primaryKey: 'Space',
-    primaryLabel: 'TAP / HOLD',
+    primaryLabel: 'SWING',
+    startLabel: 'PLAY / TAP',
+    leftDockLabel: 'PLAY / TAP',
+    rightDockLabel: 'HOVERBOARD',
+    menuHint: 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD',
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
     holdMode: false,
-    deadzoneDeg: 45,
+    deadzoneDeg: 35,
     maxSteerDeg: 90,
     rightPedalLabel: 'SELECT / B',
     startTap: { x: 0.50, y: 0.75 },
@@ -201,8 +326,63 @@
     ...BASE_ACTIVE_CONFIG,
     keys: { ...BASE_ACTIVE_CONFIG.keys }
   };
+  let rawGameDefaults = {
+    ...BASE_ACTIVE_CONFIG,
+    keys: { ...BASE_ACTIVE_CONFIG.keys }
+  };
   let isMuted = false;
+  let isPortraitTiltEnabled = true;
+  let isDoubleTapEnabled = true;
+  let isSwipeTrailEnabled = true;
+  let currentDpadScale = 1;
   let currentSteerMode = loadSavedSteerMode() || 'gyro';
+  let currentTriggerAngleDeg = loadSavedTriggerAngle(35);
+
+  function getGamePrefsStorageKey(gameId) {
+    const id = String(gameId || activeConfig.id || 'default')
+      .trim()
+      .toLowerCase();
+    return `p2p_ctrl_prefs_${id}`;
+  }
+
+  function loadGamePrefs(gameId) {
+    try {
+      const raw = localStorage.getItem(getGamePrefsStorageKey(gameId));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return parsed;
+        }
+      }
+    } catch (_e) {}
+    return {};
+  }
+
+  function saveGamePref(patch = {}, gameId) {
+    try {
+      const key = getGamePrefsStorageKey(gameId);
+      const existing = loadGamePrefs(gameId);
+      const next = { ...existing, ...patch };
+      localStorage.setItem(key, JSON.stringify(next));
+      return next;
+    } catch (_e) {
+      return patch;
+    }
+  }
+
+  function clearGamePrefs(gameId) {
+    try {
+      localStorage.removeItem(getGamePrefsStorageKey(gameId));
+    } catch (_e) {}
+  }
+
+  function applyDpadScale(scaleVal) {
+    const num = Number(scaleVal);
+    currentDpadScale = num === 0.9 ? 0.9 : num === 1.15 ? 1.15 : 1;
+    if (ingameDpadGrid) {
+      ingameDpadGrid.style.setProperty('--dpad-scale', String(currentDpadScale));
+    }
+  }
 
   const DEMO_PRESETS = {
     swipe: {
@@ -211,15 +391,34 @@
       controllerType: 'swipe-4way',
       swipeThresholdPx: 28,
       doubleTapKey: 'Space',
+      leftDockLabel: 'PLAY / TAP',
+      rightDockLabel: 'HOVERBOARD',
+      menuHint: 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD',
       startTap: { x: 0.50, y: 0.75 },
-      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }
+      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
+    },
+    runner: {
+      id: 'temple-run-2',
+      title: 'Temple Run 2',
+      controllerType: 'tilt-swipe',
+      swipeThresholdPx: 28,
+      doubleTapKey: 'Space',
+      deadzoneDeg: 14,
+      maxSteerDeg: 45,
+      leftDockLabel: 'RUN / TAP',
+      rightDockLabel: 'POWERUP',
+      menuHint: 'TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS',
+      startTap: { x: 0.50, y: 0.80 },
+      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
     },
     onebtn: {
       id: 'stickman-hook',
       title: 'Stickman Hook',
       controllerType: 'one-button',
       primaryKey: 'Space',
-      primaryLabel: 'TAP / HOLD',
+      primaryLabel: 'SWING',
+      startLabel: 'PLAY / TAP',
+      menuHint: 'HOLD TO SWING • SWIPE FOR LEVELS',
       swipeThresholdPx: 32,
       startTap: { x: 0.50, y: 0.74 },
       keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
@@ -229,6 +428,9 @@
       title: 'Crossy Road',
       controllerType: 'dpad',
       holdMode: false,
+      leftDockLabel: 'PLAY / TAP',
+      rightDockLabel: 'HOP / B',
+      menuHint: 'D-PAD TO HOP • TAP PLAY ON MENU',
       startTap: { x: 0.50, y: 0.78 },
       keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
     },
@@ -237,13 +439,65 @@
       title: 'Tunnel Rush',
       controllerType: 'steer-2way',
       defaultSteerMode: 'gyro',
-      deadzoneDeg: 45,
+      promptModeOnLaunch: true,
+      defaultTriggerAngleDeg: 35,
+      deadzoneDeg: 35,
       maxSteerDeg: 90,
       rightPedalLabel: 'SELECT / B',
+      menuHint: 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM',
       startTap: { x: 0.50, y: 0.72 },
       keys: { left: 'ArrowLeft', right: 'ArrowRight', boost: 'Space' }
     }
   };
+
+  /**
+   * Dynamically updates the SVG diagonal threshold lines and shaded cyan Left/Right
+   * activation wedges inside #gyro-dial-circle (156x156 viewBox, center 78,78, r=74)
+   * whenever triggerAngleDeg (10°–65°) changes.
+   */
+  function updateGyroSectorSVG(triggerAngleDeg) {
+    const deg = clampTriggerAngleDeg(triggerAngleDeg);
+    const rad = (deg * Math.PI) / 180;
+    const cx = 78;
+    const cy = 78;
+    const r = 74;
+    const dx = r * Math.cos(rad);
+    const dy = r * Math.sin(rad);
+
+    const lx = (cx - dx).toFixed(2);
+    const ly = (cy + dy).toFixed(2);
+    const rx = (cx + dx).toFixed(2);
+    const ry = (cy + dy).toFixed(2);
+    const ulx = (cx - dx).toFixed(2);
+    const uly = (cy - dy).toFixed(2);
+    const urx = (cx + dx).toFixed(2);
+    const ury = (cy - dy).toFixed(2);
+
+    if (gyroSectorLeft) {
+      gyroSectorLeft.setAttribute(
+        'd',
+        `M ${cx} ${cy} L ${cx} ${cy + r} A ${r} ${r} 0 0 1 ${lx} ${ly} Z`
+      );
+    }
+    if (gyroSectorRight) {
+      gyroSectorRight.setAttribute(
+        'd',
+        `M ${cx} ${cy} L ${rx} ${ry} A ${r} ${r} 0 0 1 ${cx} ${cy + r} Z`
+      );
+    }
+    if (gyroRefLineDiag1) {
+      gyroRefLineDiag1.setAttribute('x1', lx);
+      gyroRefLineDiag1.setAttribute('y1', ly);
+      gyroRefLineDiag1.setAttribute('x2', urx);
+      gyroRefLineDiag1.setAttribute('y2', ury);
+    }
+    if (gyroRefLineDiag2) {
+      gyroRefLineDiag2.setAttribute('x1', ulx);
+      gyroRefLineDiag2.setAttribute('y1', uly);
+      gyroRefLineDiag2.setAttribute('x2', rx);
+      gyroRefLineDiag2.setAttribute('y2', ry);
+    }
+  }
 
   const transport = new window.ControllerTransport({
     onStateChange: (state) => {
@@ -257,11 +511,21 @@
     }
   });
 
+  function updateRunnerLaneBar(lane = 0) {
+    if (laneSegLeft) laneSegLeft.classList.toggle('is-active', lane === -1);
+    if (laneSegCenter) laneSegCenter.classList.toggle('is-active', lane === 0);
+    if (laneSegRight) laneSegRight.classList.toggle('is-active', lane === 1);
+  }
+
   const gyroEngine = new window.GyroSteeringController({
     onSendKey: (packet) => {
       transport.sendInput(packet);
     },
-    onSteerUpdate: ({ angleDeg, visualAngleDeg, direction }) => {
+    onSteerUpdate: ({ mode, currentLane, angleDeg, visualAngleDeg, direction }) => {
+      if (mode === 'portrait-lanes') {
+        updateRunnerLaneBar(typeof currentLane === 'number' ? currentLane : 0);
+        return;
+      }
       if (gyroHorizonRotor) {
         gyroHorizonRotor.style.transform = `rotate(${visualAngleDeg}deg)`;
       }
@@ -285,6 +549,24 @@
       }
     }
   });
+
+  function applyTriggerAngle(deg, persist = true) {
+    const clamped = gyroEngine.setTriggerAngle(deg);
+    currentTriggerAngleDeg = clamped;
+    if (persist) {
+      saveTriggerAngle(clamped);
+    }
+    if (valSteerAngle) {
+      valSteerAngle.textContent = `${clamped}°`;
+    }
+    if (setSteerAngle) {
+      setSteerAngle.value = String(clamped);
+    }
+    updateGyroSectorSVG(clamped);
+  }
+
+  // Initialize SVG sectors and readout on startup
+  applyTriggerAngle(currentTriggerAngleDeg, false);
 
   function applySteerModeUI(mode, isGyroViewActive) {
     const normalizedMode = mode === 'arrows' ? 'arrows' : 'gyro';
@@ -314,9 +596,9 @@
         if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
       }
       gyroEngine.start();
-      // In Demo Preview Mode, default the steering wheel to +55° so the 45°–90° right sector glow is immediately visible
+      // In Demo Preview Mode, default the steering wheel past the trigger angle so the right sector glow is immediately visible
       if (transport.isDemoMode && !gyroEngine.hasSensorEvents) {
-        gyroEngine.setManualTilt(55);
+        gyroEngine.setManualTilt(Math.min(85, currentTriggerAngleDeg + 15));
       }
     } else {
       gyroEngine.stop();
@@ -380,20 +662,48 @@
   }
 
   function syncUIWithState(state) {
+    const wasGyroActive = viewGyro ? viewGyro.classList.contains('is-active') : false;
+
     if (state.game) {
-      activeConfig = {
+      const incomingType = String(state.game.controllerType || 'swipe-4way').toLowerCase();
+      const defaultMenuHint =
+        incomingType === 'steer-2way' || incomingType === 'gyro-steer'
+          ? 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM'
+          : incomingType === 'tilt-swipe'
+            ? 'TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS'
+            : incomingType === 'one-button'
+              ? 'HOLD TO PLAY • SWIPE FOR MENU ARROWS'
+              : incomingType === 'dpad'
+                ? 'D-PAD TO HOP • TAP PLAY ON MENU'
+                : 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD';
+
+      const gameDefaultTrigger =
+        Number(state.game.defaultTriggerAngleDeg) ||
+        Number(state.game.deadzoneDeg) ||
+        (incomingType === 'tilt-swipe' ? 14 : 35);
+
+      const baseGameConfig = {
         ...BASE_ACTIVE_CONFIG,
         ...state.game,
         title: (state.game.title || 'SUBWAY SURFERS').toUpperCase(),
         controllerType: state.game.controllerType || 'swipe-4way',
         defaultSteerMode: state.game.defaultSteerMode || 'gyro',
+        promptModeOnLaunch:
+          state.game.promptModeOnLaunch !== undefined
+            ? Boolean(state.game.promptModeOnLaunch)
+            : true,
+        defaultTriggerAngleDeg: gameDefaultTrigger,
         primaryKey: state.game.primaryKey || 'Space',
         primaryLabel: state.game.primaryLabel || 'TAP / HOLD',
+        startLabel: state.game.startLabel || state.game.leftDockLabel || 'PLAY / TAP',
+        leftDockLabel: state.game.leftDockLabel || state.game.startLabel || 'PLAY / TAP',
+        rightDockLabel: state.game.rightDockLabel || 'ACTION / B',
+        menuHint: state.game.menuHint || defaultMenuHint,
         swipeThresholdPx: Number(state.game.swipeThresholdPx) || 28,
         doubleTapKey: state.game.doubleTapKey || 'Space',
         holdMode: Boolean(state.game.holdMode),
-        deadzoneDeg: Number(state.game.deadzoneDeg) || 45,
-        maxSteerDeg: Number(state.game.maxSteerDeg) || 90,
+        deadzoneDeg: Number(state.game.deadzoneDeg) || gameDefaultTrigger,
+        maxSteerDeg: Number(state.game.maxSteerDeg) || (incomingType === 'tilt-swipe' ? 45 : 90),
         rightPedalLabel: state.game.rightPedalLabel || 'SELECT / B',
         startTap: {
           ...BASE_ACTIVE_CONFIG.startTap,
@@ -405,25 +715,101 @@
         }
       };
 
+      rawGameDefaults = {
+        ...baseGameConfig,
+        startTap: { ...baseGameConfig.startTap },
+        keys: { ...baseGameConfig.keys }
+      };
+
+      // Merge per-game user preferences from localStorage (p2p_ctrl_prefs_<gameId>)
+      const savedPrefs = loadGamePrefs(baseGameConfig.id);
+      activeConfig = {
+        ...baseGameConfig,
+        swipeThresholdPx:
+          typeof savedPrefs.swipeThresholdPx === 'number'
+            ? savedPrefs.swipeThresholdPx
+            : baseGameConfig.swipeThresholdPx,
+        holdMode:
+          typeof savedPrefs.holdMode === 'boolean'
+            ? savedPrefs.holdMode
+            : baseGameConfig.holdMode,
+        deadzoneDeg:
+          typeof savedPrefs.deadzoneDeg === 'number'
+            ? savedPrefs.deadzoneDeg
+            : baseGameConfig.deadzoneDeg,
+        defaultTriggerAngleDeg:
+          typeof savedPrefs.triggerAngleDeg === 'number'
+            ? savedPrefs.triggerAngleDeg
+            : baseGameConfig.defaultTriggerAngleDeg
+      };
+
+      isDoubleTapEnabled =
+        typeof savedPrefs.doubleTapEnabled === 'boolean' ? savedPrefs.doubleTapEnabled : true;
+      isSwipeTrailEnabled =
+        typeof savedPrefs.swipeTrailEnabled === 'boolean' ? savedPrefs.swipeTrailEnabled : true;
+      isPortraitTiltEnabled =
+        typeof savedPrefs.runnerTiltEnabled === 'boolean' ? savedPrefs.runnerTiltEnabled : true;
+      applyDpadScale(savedPrefs.dpadScale !== undefined ? savedPrefs.dpadScale : 1);
+
+      if (savedPrefs.steerMode === 'gyro' || savedPrefs.steerMode === 'arrows') {
+        currentSteerMode = savedPrefs.steerMode;
+      }
+
+      // Update game titles
       if (arenaGameTitle) arenaGameTitle.textContent = activeConfig.title;
       if (dpadGameTitle) dpadGameTitle.textContent = activeConfig.title;
       if (oneBtnGameTitle) oneBtnGameTitle.textContent = activeConfig.title;
+      if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
+
+      // Update per-game button labels
+      if (btnDockStartLabel) {
+        btnDockStartLabel.textContent = activeConfig.leftDockLabel;
+      } else if (btnDockStart) {
+        btnDockStart.textContent = activeConfig.leftDockLabel;
+      }
+
+      if (btnDockActionLabel) {
+        btnDockActionLabel.textContent = activeConfig.rightDockLabel;
+      } else if (btnDockAction) {
+        btnDockAction.textContent = activeConfig.rightDockLabel;
+      }
+
+      if (btnOneBtnStartLabel) {
+        btnOneBtnStartLabel.textContent = activeConfig.startLabel;
+      }
+
       if (oneBtnMainLabel) oneBtnMainLabel.textContent = activeConfig.primaryLabel;
       if (oneBtnSubLabel) {
         oneBtnSubLabel.textContent = `${String(activeConfig.primaryKey || 'SPACE').toUpperCase()} • ACTION`;
       }
-      if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
+
       if (gyroPedalRightLabel) {
         gyroPedalRightLabel.textContent = activeConfig.rightPedalLabel;
       }
       if (arrowModeRightLabel) {
         arrowModeRightLabel.textContent = activeConfig.rightPedalLabel;
       }
+
+      // Update per-game menu hints across all controller arenas
+      if (swipeMenuHint) swipeMenuHint.textContent = activeConfig.menuHint;
+      if (dpadMenuHint) dpadMenuHint.textContent = activeConfig.menuHint;
+      if (oneBtnMenuHint) oneBtnMenuHint.textContent = activeConfig.menuHint;
+      if (gyroMenuHint) gyroMenuHint.textContent = activeConfig.menuHint;
+      if (arrowsMenuHint) arrowsMenuHint.textContent = activeConfig.menuHint;
+
       if (ingameDpadUpLabel) {
         ingameDpadUpLabel.textContent =
           activeConfig.keys.up === 'Space' ? 'JUMP / HOOK' : 'UP';
       }
+
       gyroEngine.configure(activeConfig);
+      if (incomingType === 'steer-2way' || incomingType === 'gyro-steer') {
+        const resolvedTriggerAngle =
+          typeof savedPrefs.triggerAngleDeg === 'number'
+            ? clampTriggerAngleDeg(savedPrefs.triggerAngleDeg)
+            : loadSavedTriggerAngle(activeConfig.defaultTriggerAngleDeg);
+        applyTriggerAngle(resolvedTriggerAngle, false);
+      }
     }
 
     if (typeof state.muted === 'boolean') {
@@ -438,6 +824,11 @@
 
     if (state.mode !== 'playing') {
       gyroEngine.stop();
+      if (steerModePicker) steerModePicker.classList.remove('is-open');
+      if (ctrlSettingsModal) {
+        ctrlSettingsModal.classList.remove('is-open');
+        ctrlSettingsModal.setAttribute('aria-hidden', 'true');
+      }
       tryLockOrientation('portrait');
       viewLobby.classList.add('is-active');
       return;
@@ -448,15 +839,51 @@
     if (cType === 'steer-2way' || cType === 'gyro-steer') {
       tryLockOrientation('landscape');
       viewGyro.classList.add('is-active');
+      const savedPrefs = loadGamePrefs(activeConfig.id);
       const preferredMode =
-        loadSavedSteerMode() || activeConfig.defaultSteerMode || 'gyro';
+        savedPrefs.steerMode ||
+        loadSavedSteerMode() ||
+        activeConfig.defaultSteerMode ||
+        'gyro';
       applySteerModeUI(preferredMode, true);
+
+      // Show launch-time steering mode picker whenever entering a steer-2way game
+      if (
+        steerModePicker &&
+        activeConfig.promptModeOnLaunch !== false &&
+        (!wasGyroActive || Boolean(state.game))
+      ) {
+        steerModePicker.classList.add('is-open');
+      }
     } else {
-      gyroEngine.stop();
+      if (steerModePicker) steerModePicker.classList.remove('is-open');
       tryLockOrientation('portrait');
       viewPlaying.classList.add('is-active');
 
+      const isTiltSwipe = cType === 'tilt-swipe';
+      if (runnerLaneBar) {
+        runnerLaneBar.style.display = isTiltSwipe ? 'grid' : 'none';
+      }
+      if (swipeArena) {
+        swipeArena.classList.toggle('has-lane-bar', isTiltSwipe);
+      }
+      if (btnLaneRecenter) {
+        btnLaneRecenter.style.display = isTiltSwipe ? 'inline-flex' : 'none';
+      }
+      if (btnTiltToggle) {
+        btnTiltToggle.style.display = isTiltSwipe ? 'inline-flex' : 'none';
+        btnTiltToggle.textContent = isPortraitTiltEnabled ? 'TILT: ON' : 'TILT: OFF';
+        btnTiltToggle.classList.toggle('is-on', isPortraitTiltEnabled);
+      }
+      if (btnPortraitIosPerm) {
+        btnPortraitIosPerm.style.display =
+          isTiltSwipe && window.GyroSteeringController.needsIOSPermission()
+            ? 'inline-flex'
+            : 'none';
+      }
+
       if (cType === 'one-button') {
+        gyroEngine.stop();
         if (swipeArena) swipeArena.style.display = 'none';
         if (ingameDpadArena) ingameDpadArena.style.display = 'none';
         if (actionDock) actionDock.style.display = 'none';
@@ -465,21 +892,43 @@
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
         resizeOneBtnCanvas();
       } else if (cType === 'dpad') {
+        gyroEngine.stop();
         if (swipeArena) swipeArena.style.display = 'none';
         if (oneButtonArena) oneButtonArena.style.display = 'none';
         if (oneButtonDock) oneButtonDock.style.display = 'none';
         if (ingameDpadArena) ingameDpadArena.style.display = 'flex';
         if (actionDock) actionDock.style.display = 'flex';
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY GYRO WHEEL ▶';
-      } else {
+      } else if (isTiltSwipe) {
         if (ingameDpadArena) ingameDpadArena.style.display = 'none';
         if (oneButtonArena) oneButtonArena.style.display = 'none';
         if (oneButtonDock) oneButtonDock.style.display = 'none';
         if (swipeArena) swipeArena.style.display = 'flex';
         if (actionDock) actionDock.style.display = 'flex';
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY 1-BTN ▶';
+
+        gyroEngine.configure(activeConfig);
+        updateRunnerLaneBar(gyroEngine.currentLane);
+        if (isPortraitTiltEnabled) {
+          gyroEngine.start();
+        } else {
+          gyroEngine.stop();
+        }
+        resizeSwipeCanvas();
+      } else {
+        gyroEngine.stop();
+        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
+        if (oneButtonArena) oneButtonArena.style.display = 'none';
+        if (oneButtonDock) oneButtonDock.style.display = 'none';
+        if (swipeArena) swipeArena.style.display = 'flex';
+        if (actionDock) actionDock.style.display = 'flex';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY TILT+SWIPE ▶';
         resizeSwipeCanvas();
       }
+    }
+
+    if (ctrlSettingsModal && ctrlSettingsModal.classList.contains('is-open')) {
+      syncSettingsModalControls();
     }
   }
 
@@ -576,6 +1025,8 @@
     demoCycleModeBtn.addEventListener('click', () => {
       const cType = String(activeConfig.controllerType || '').toLowerCase();
       if (cType === 'swipe-4way') {
+        launchDemoPreset('runner');
+      } else if (cType === 'tilt-swipe') {
         launchDemoPreset('onebtn');
       } else if (cType === 'one-button') {
         launchDemoPreset('dpad');
@@ -685,11 +1136,69 @@
   }
 
   function handleStartTapCommand() {
+    if (String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe') {
+      gyroEngine.resetLaneCenter();
+    }
     transport.sendInput({
       type: 'startTap',
       startTap: activeConfig.startTap || { x: 0.50, y: 0.75 }
     });
   }
+
+  // Portrait Tilt-Swipe utility buttons (#btn-lane-recenter, #btn-tilt-toggle, #btn-portrait-ios-perm)
+  bindCommandButton(btnLaneRecenter, () => {
+    gyroEngine.resetLaneCenter();
+  });
+
+  bindCommandButton(btnTiltToggle, () => {
+    isPortraitTiltEnabled = !isPortraitTiltEnabled;
+    saveGamePref({ runnerTiltEnabled: isPortraitTiltEnabled });
+    if (btnTiltToggle) {
+      btnTiltToggle.textContent = isPortraitTiltEnabled ? 'TILT: ON' : 'TILT: OFF';
+      btnTiltToggle.classList.toggle('is-on', isPortraitTiltEnabled);
+    }
+    if (String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe') {
+      if (isPortraitTiltEnabled) {
+        gyroEngine.resetLaneCenter();
+        gyroEngine.start();
+      } else {
+        gyroEngine.stop();
+      }
+    }
+  });
+
+  if (btnPortraitIosPerm) {
+    btnPortraitIosPerm.addEventListener('click', async () => {
+      pulseHaptic(25);
+      const granted = await gyroEngine.requestPermission();
+      if (granted) {
+        btnPortraitIosPerm.style.display = 'none';
+        if (
+          String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe' &&
+          isPortraitTiltEnabled
+        ) {
+          gyroEngine.start();
+        }
+      }
+    });
+  }
+
+  // Interactive tap on #runner-lane-bar segments for desktop preview testing of 3-lane stepping
+  [laneSegLeft, laneSegCenter, laneSegRight].forEach((segEl) => {
+    if (!segEl) return;
+    segEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      requestScreenWakeLock();
+      pulseHaptic(20);
+      const targetLane = Number(segEl.getAttribute('data-lane')) || 0;
+      const simulatedGamma = targetLane === -1 ? -22 : targetLane === 1 ? 22 : 0;
+      if (!gyroEngine.enabled && isPortraitTiltEnabled) {
+        gyroEngine.start();
+      }
+      gyroEngine.setManualTilt(simulatedGamma);
+    });
+  });
 
   bindCommandButton(btnHwPause, handlePauseCommand);
   bindCommandButton(btnGyroPause, handlePauseCommand);
@@ -816,8 +1325,36 @@
   );
 
   // --------------------------------------------------------------------------
-  // 7. View B3 — Landscape Steering Cockpit Controls (MODE: GYRO / ARROWS Toggle, iOS Permission, Dial Drag)
+  // 7. View B3 — Landscape Steering Cockpit Controls (Mode Picker, Toggle, Bend Angle, iOS Perm, Dial Drag)
   // --------------------------------------------------------------------------
+  function selectSteerModeFromPicker(chosenMode) {
+    requestScreenWakeLock();
+    pulseHaptic(25);
+    tryLockOrientation('landscape');
+    transport.sendInput({ type: 'releaseAll' });
+    if (steerModePicker) {
+      steerModePicker.classList.remove('is-open');
+    }
+    saveSteerMode(chosenMode);
+    saveGamePref({ steerMode: chosenMode });
+    const isActive = viewGyro ? viewGyro.classList.contains('is-active') : true;
+    applySteerModeUI(chosenMode, isActive);
+  }
+
+  if (btnPickGyro) {
+    btnPickGyro.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      selectSteerModeFromPicker('gyro');
+    });
+  }
+
+  if (btnPickArrows) {
+    btnPickArrows.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      selectSteerModeFromPicker('arrows');
+    });
+  }
+
   if (btnSteerModeToggle) {
     btnSteerModeToggle.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -827,8 +1364,346 @@
       transport.sendInput({ type: 'releaseAll' });
       const nextMode = currentSteerMode === 'gyro' ? 'arrows' : 'gyro';
       saveSteerMode(nextMode);
+      saveGamePref({ steerMode: nextMode });
       const isActive = viewGyro ? viewGyro.classList.contains('is-active') : false;
       applySteerModeUI(nextMode, isActive);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 7B. Context-Aware Controller Settings Gear Modal (#ctrl-settings-modal)
+  // --------------------------------------------------------------------------
+  function formatSwipeThresholdLabel(px) {
+    const val = Number(px) || 28;
+    if (val <= 20) return `${val}px • Hair-Trigger`;
+    if (val <= 34) return `${val}px • Balanced`;
+    return `${val}px • Deliberate`;
+  }
+
+  function updateTogglePillUI(pillEl, isOn) {
+    if (!pillEl) return;
+    pillEl.classList.toggle('is-on', Boolean(isOn));
+    pillEl.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+    pillEl.textContent = isOn ? 'ON' : 'OFF';
+  }
+
+  function syncSettingsModalControls() {
+    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+
+    const titleMap = {
+      'swipe-4way': 'SWIPE-4WAY SETTINGS',
+      'steer-2way': 'STEER-2WAY SETTINGS',
+      'gyro-steer': 'STEER-2WAY SETTINGS',
+      'tilt-swipe': 'TILT-SWIPE SETTINGS',
+      dpad: 'ARCADE D-PAD SETTINGS',
+      'one-button': 'ONE-BUTTON SETTINGS'
+    };
+    if (settingsModalTitle) {
+      settingsModalTitle.textContent = titleMap[cType] || 'CONTROLLER SETTINGS';
+    }
+
+    if (settingsGroupSwipe) {
+      settingsGroupSwipe.style.display = cType === 'swipe-4way' ? 'flex' : 'none';
+    }
+    if (settingsGroupSteer) {
+      settingsGroupSteer.style.display =
+        cType === 'steer-2way' || cType === 'gyro-steer' ? 'flex' : 'none';
+    }
+    if (settingsGroupRunner) {
+      settingsGroupRunner.style.display = cType === 'tilt-swipe' ? 'flex' : 'none';
+    }
+    if (settingsGroupDpad) {
+      settingsGroupDpad.style.display = cType === 'dpad' ? 'flex' : 'none';
+    }
+    if (settingsGroupOneBtn) {
+      settingsGroupOneBtn.style.display = cType === 'one-button' ? 'flex' : 'none';
+    }
+
+    // 1. swipe-4way controls
+    const swipePx = Math.max(16, Math.min(50, Number(activeConfig.swipeThresholdPx) || 28));
+    if (setSwipeThreshold) setSwipeThreshold.value = String(swipePx);
+    if (valSwipeThreshold) valSwipeThreshold.textContent = formatSwipeThresholdLabel(swipePx);
+    updateTogglePillUI(setDoubleTap, isDoubleTapEnabled);
+    updateTogglePillUI(setSwipeTrail, isSwipeTrailEnabled);
+
+    // 2. steer-2way controls
+    if (setSteerMode) {
+      setSteerMode.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle(
+          'is-active',
+          btn.getAttribute('data-steer-mode') === currentSteerMode
+        );
+      });
+    }
+    if (setSteerAngle) setSteerAngle.value = String(currentTriggerAngleDeg);
+    if (valSteerAngle) valSteerAngle.textContent = `${currentTriggerAngleDeg}°`;
+
+    // 3. tilt-swipe controls
+    updateTogglePillUI(setRunnerTiltEnabled, isPortraitTiltEnabled);
+    const runnerAngle = Math.max(8, Math.min(30, Number(activeConfig.deadzoneDeg) || 14));
+    if (setRunnerTiltAngle) setRunnerTiltAngle.value = String(runnerAngle);
+    if (valRunnerTiltAngle) valRunnerTiltAngle.textContent = `${runnerAngle}°`;
+    const runnerSwipePx = Math.max(18, Math.min(48, Number(activeConfig.swipeThresholdPx) || 28));
+    if (setRunnerSwipeThreshold) setRunnerSwipeThreshold.value = String(runnerSwipePx);
+    if (valRunnerSwipeThreshold) valRunnerSwipeThreshold.textContent = `${runnerSwipePx}px`;
+
+    // 4. dpad controls
+    if (setDpadHold) {
+      const holdStr = activeConfig.holdMode ? 'true' : 'false';
+      setDpadHold.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-hold-mode') === holdStr);
+      });
+    }
+    if (setDpadSize) {
+      const scaleStr = String(currentDpadScale);
+      setDpadSize.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-dpad-scale') === scaleStr);
+      });
+    }
+
+    // 5. one-button controls
+    const oneBtnSwipePx = Math.max(22, Math.min(60, Number(activeConfig.swipeThresholdPx) || 32));
+    if (setOneBtnSwipe) setOneBtnSwipe.value = String(oneBtnSwipePx);
+    if (valOneBtnSwipe) valOneBtnSwipe.textContent = `${oneBtnSwipePx}px`;
+
+    // Shared Universal Footer — Haptic Level
+    if (setHapticLevel) {
+      const hapticStr = String(currentHapticMs);
+      setHapticLevel.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-haptic-ms') === hapticStr);
+      });
+    }
+  }
+
+  function openControllerSettingsModal() {
+    if (!ctrlSettingsModal) return;
+    requestScreenWakeLock();
+    pulseHaptic(20);
+    // Safely release any held keys and pause gyro while tuning settings
+    transport.sendInput({ type: 'releaseAll' });
+    gyroEngine.stop();
+    syncSettingsModalControls();
+    ctrlSettingsModal.classList.add('is-open');
+    ctrlSettingsModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeControllerSettingsModal() {
+    if (!ctrlSettingsModal || !ctrlSettingsModal.classList.contains('is-open')) return;
+    pulseHaptic(15);
+    ctrlSettingsModal.classList.remove('is-open');
+    ctrlSettingsModal.setAttribute('aria-hidden', 'true');
+
+    // Resume gyro if the active controller view uses motion sensors
+    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+    const isGyroView = viewGyro && viewGyro.classList.contains('is-active');
+    const isPlayingView = viewPlaying && viewPlaying.classList.contains('is-active');
+    if (isGyroView && (cType === 'steer-2way' || cType === 'gyro-steer')) {
+      applySteerModeUI(currentSteerMode, true);
+    } else if (isPlayingView && cType === 'tilt-swipe') {
+      if (isPortraitTiltEnabled) {
+        gyroEngine.start();
+      } else {
+        gyroEngine.stop();
+      }
+    }
+  }
+
+  bindCommandButton(btnControllerSettings, openControllerSettingsModal);
+  bindCommandButton(btnGyroSettings, openControllerSettingsModal);
+
+  if (btnCloseCtrlSettings) {
+    btnCloseCtrlSettings.addEventListener('click', () => {
+      closeControllerSettingsModal();
+    });
+  }
+
+  if (ctrlSettingsModal) {
+    ctrlSettingsModal.addEventListener('pointerdown', (e) => {
+      if (e.target === ctrlSettingsModal) {
+        e.preventDefault();
+        closeControllerSettingsModal();
+      }
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ctrlSettingsModal && ctrlSettingsModal.classList.contains('is-open')) {
+      e.preventDefault();
+      closeControllerSettingsModal();
+    }
+  });
+
+  // 1. swipe-4way listeners
+  if (setSwipeThreshold) {
+    setSwipeThreshold.addEventListener('input', () => {
+      const val = Number(setSwipeThreshold.value) || 28;
+      activeConfig.swipeThresholdPx = val;
+      if (valSwipeThreshold) valSwipeThreshold.textContent = formatSwipeThresholdLabel(val);
+      saveGamePref({ swipeThresholdPx: val });
+    });
+  }
+
+  if (setDoubleTap) {
+    setDoubleTap.addEventListener('click', () => {
+      isDoubleTapEnabled = !isDoubleTapEnabled;
+      pulseHaptic(20);
+      updateTogglePillUI(setDoubleTap, isDoubleTapEnabled);
+      saveGamePref({ doubleTapEnabled: isDoubleTapEnabled });
+    });
+  }
+
+  if (setSwipeTrail) {
+    setSwipeTrail.addEventListener('click', () => {
+      isSwipeTrailEnabled = !isSwipeTrailEnabled;
+      pulseHaptic(20);
+      updateTogglePillUI(setSwipeTrail, isSwipeTrailEnabled);
+      saveGamePref({ swipeTrailEnabled: isSwipeTrailEnabled });
+    });
+  }
+
+  // 2. steer-2way listeners
+  if (setSteerMode) {
+    setSteerMode.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chosen = btn.getAttribute('data-steer-mode') === 'arrows' ? 'arrows' : 'gyro';
+        pulseHaptic(20);
+        transport.sendInput({ type: 'releaseAll' });
+        saveSteerMode(chosen);
+        saveGamePref({ steerMode: chosen });
+        applySteerModeUI(chosen, false);
+        syncSettingsModalControls();
+      });
+    });
+  }
+
+  if (setSteerAngle) {
+    setSteerAngle.addEventListener('input', () => {
+      const val = Number(setSteerAngle.value) || 35;
+      applyTriggerAngle(val, true);
+      saveGamePref({ triggerAngleDeg: currentTriggerAngleDeg });
+    });
+  }
+
+  // 3. tilt-swipe listeners
+  if (setRunnerTiltEnabled) {
+    setRunnerTiltEnabled.addEventListener('click', () => {
+      isPortraitTiltEnabled = !isPortraitTiltEnabled;
+      pulseHaptic(20);
+      updateTogglePillUI(setRunnerTiltEnabled, isPortraitTiltEnabled);
+      if (btnTiltToggle) {
+        btnTiltToggle.textContent = isPortraitTiltEnabled ? 'TILT: ON' : 'TILT: OFF';
+        btnTiltToggle.classList.toggle('is-on', isPortraitTiltEnabled);
+      }
+      saveGamePref({ runnerTiltEnabled: isPortraitTiltEnabled });
+    });
+  }
+
+  if (setRunnerTiltAngle) {
+    setRunnerTiltAngle.addEventListener('input', () => {
+      const val = Math.max(8, Math.min(30, Number(setRunnerTiltAngle.value) || 14));
+      activeConfig.deadzoneDeg = val;
+      gyroEngine.setTriggerAngle(val);
+      if (valRunnerTiltAngle) valRunnerTiltAngle.textContent = `${val}°`;
+      saveGamePref({ deadzoneDeg: val });
+    });
+  }
+
+  if (setRunnerSwipeThreshold) {
+    setRunnerSwipeThreshold.addEventListener('input', () => {
+      const val = Math.max(18, Math.min(48, Number(setRunnerSwipeThreshold.value) || 28));
+      activeConfig.swipeThresholdPx = val;
+      if (valRunnerSwipeThreshold) valRunnerSwipeThreshold.textContent = `${val}px`;
+      saveGamePref({ swipeThresholdPx: val });
+    });
+  }
+
+  if (btnRunnerResyncLane) {
+    btnRunnerResyncLane.addEventListener('click', () => {
+      pulseHaptic(25);
+      gyroEngine.resetLaneCenter();
+      updateRunnerLaneBar(0);
+    });
+  }
+
+  // 4. dpad listeners
+  if (setDpadHold) {
+    setDpadHold.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextHold = btn.getAttribute('data-hold-mode') === 'true';
+        pulseHaptic(20);
+        transport.sendInput({ type: 'releaseAll' });
+        activeConfig.holdMode = nextHold;
+        saveGamePref({ holdMode: nextHold });
+        syncSettingsModalControls();
+      });
+    });
+  }
+
+  if (setDpadSize) {
+    setDpadSize.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextScale = Number(btn.getAttribute('data-dpad-scale')) || 1;
+        pulseHaptic(20);
+        applyDpadScale(nextScale);
+        saveGamePref({ dpadScale: currentDpadScale });
+        syncSettingsModalControls();
+      });
+    });
+  }
+
+  // 5. one-button listeners
+  if (setOneBtnSwipe) {
+    setOneBtnSwipe.addEventListener('input', () => {
+      const val = Math.max(22, Math.min(60, Number(setOneBtnSwipe.value) || 32));
+      activeConfig.swipeThresholdPx = val;
+      if (valOneBtnSwipe) valOneBtnSwipe.textContent = `${val}px`;
+      saveGamePref({ swipeThresholdPx: val });
+    });
+  }
+
+  // Shared Universal Footer — Haptic Level & Reset to Game Defaults
+  if (setHapticLevel) {
+    setHapticLevel.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ms = Number(btn.getAttribute('data-haptic-ms'));
+        saveHapticMs(ms);
+        pulseHaptic(25);
+        syncSettingsModalControls();
+      });
+    });
+  }
+
+  if (btnResetCtrlSettings) {
+    btnResetCtrlSettings.addEventListener('click', () => {
+      clearGamePrefs(activeConfig.id);
+      activeConfig = {
+        ...rawGameDefaults,
+        startTap: { ...rawGameDefaults.startTap },
+        keys: { ...rawGameDefaults.keys }
+      };
+      isDoubleTapEnabled = true;
+      isSwipeTrailEnabled = true;
+      isPortraitTiltEnabled = true;
+      applyDpadScale(1);
+
+      const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+      if (cType === 'steer-2way' || cType === 'gyro-steer') {
+        currentSteerMode = activeConfig.defaultSteerMode || 'gyro';
+        saveSteerMode(currentSteerMode);
+        applyTriggerAngle(activeConfig.defaultTriggerAngleDeg || 35, true);
+        applySteerModeUI(currentSteerMode, false);
+      } else if (cType === 'tilt-swipe') {
+        gyroEngine.configure(activeConfig);
+        gyroEngine.resetLaneCenter();
+        updateRunnerLaneBar(0);
+        if (btnTiltToggle) {
+          btnTiltToggle.textContent = 'TILT: ON';
+          btnTiltToggle.classList.add('is-on');
+        }
+      }
+
+      pulseHaptic(25);
+      syncSettingsModalControls();
     });
   }
 
@@ -1133,6 +2008,7 @@
   }
 
   function addTrailPoint(x, y) {
+    if (!isSwipeTrailEnabled) return;
     trailPoints.push({ x, y, life: 1.0 });
     if (trailPoints.length > 28) {
       trailPoints.shift();
@@ -1141,11 +2017,13 @@
   }
 
   function spawnChevronBurst(x, y, directionKey) {
+    if (!isSwipeTrailEnabled) return;
     chevronBursts.push({ x, y, dir: directionKey, life: 1.0 });
     scheduleArenaRender();
   }
 
   function spawnDoubleTapRipple(x, y) {
+    if (!isSwipeTrailEnabled) return;
     ringRipples.push({ x, y, radius: 14, life: 1.0 });
     scheduleArenaRender();
   }
@@ -1264,6 +2142,9 @@
 
   if (swipeArena) {
     swipeArena.addEventListener('pointerdown', (e) => {
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('#runner-lane-bar')) {
+        return;
+      }
       e.preventDefault();
       requestScreenWakeLock();
       try {
@@ -1300,10 +2181,11 @@
 
       if (distance >= threshold) {
         let key = '';
+        const k = activeConfig.keys || {};
         if (Math.abs(dx) >= Math.abs(dy)) {
-          key = dx > 0 ? 'ArrowRight' : 'ArrowLeft';
+          key = dx > 0 ? k.right || 'ArrowRight' : k.left || 'ArrowLeft';
         } else {
-          key = dy > 0 ? 'ArrowDown' : 'ArrowUp';
+          key = dy > 0 ? k.down || 'ArrowDown' : k.up || 'ArrowUp';
         }
 
         if (!strokeSwiped || key !== lastSolvedDir) {
@@ -1311,6 +2193,14 @@
           lastSolvedDir = key;
           anchorX = localX;
           anchorY = localY;
+
+          // If in tilt-swipe mode and swiping left/right for a 90° corner turn, pause tilt lane steps for 400ms
+          if (
+            String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe' &&
+            Math.abs(dx) >= Math.abs(dy)
+          ) {
+            gyroEngine.suppressLaneSteps(400);
+          }
 
           pulseHaptic(25);
           transport.sendInput({ type: 'key', key });
@@ -1328,7 +2218,7 @@
       const localX = e.clientX - rect.left;
       const localY = e.clientY - rect.top;
 
-      if (!strokeSwiped && e.type === 'pointerup') {
+      if (!strokeSwiped && e.type === 'pointerup' && isDoubleTapEnabled) {
         const now = performance.now();
         if (now - lastTapTimestamp < 260) {
           const doubleTapKey = activeConfig.doubleTapKey || 'Space';

@@ -16,7 +16,8 @@
       this.onSendKey = options.onSendKey || (() => {});
 
       this.enabled = false;
-      this.deadzoneDeg = 45;
+      this.mode = 'landscape-wheel'; // 'landscape-wheel' | 'portrait-lanes'
+      this.deadzoneDeg = 35;
       this.maxSteerDeg = 90;
       this.leftKey = 'ArrowLeft';
       this.rightKey = 'ArrowRight';
@@ -27,15 +28,74 @@
       this.activeHeldKey = null;
       this.hasSensorEvents = false;
 
+      // Portrait 3-Lane Stepping State (-1 = Left, 0 = Center, +1 = Right)
+      this.currentLane = 0;
+      this.suppressLaneUntil = 0;
+
       this._boundHandleOrientation = this._handleOrientation.bind(this);
     }
 
+    _clampTriggerAngle(deg) {
+      const n = Number(deg);
+      if (this.mode === 'portrait-lanes') {
+        if (!Number.isFinite(n)) return 14;
+        return Math.max(8, Math.min(30, Math.round(n)));
+      }
+      if (!Number.isFinite(n)) return 35;
+      return Math.max(10, Math.min(65, Math.round(n)));
+    }
+
     configure(gameConfig = {}) {
-      this.deadzoneDeg = Number(gameConfig.deadzoneDeg) || 45;
-      this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 90;
+      const cType = String(gameConfig.controllerType || '').toLowerCase();
+      if (gameConfig.mode === 'portrait-lanes' || cType === 'tilt-swipe') {
+        this.mode = 'portrait-lanes';
+        const laneDeadzone = Number(gameConfig.deadzoneDeg);
+        this.deadzoneDeg = Number.isFinite(laneDeadzone) && laneDeadzone > 0 ? laneDeadzone : 14;
+        this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 45;
+        this.currentLane = 0;
+        this.suppressLaneUntil = 0;
+      } else {
+        this.mode = 'landscape-wheel';
+        const rawAngle =
+          gameConfig.defaultTriggerAngleDeg !== undefined
+            ? Number(gameConfig.defaultTriggerAngleDeg)
+            : Number(gameConfig.deadzoneDeg);
+        this.deadzoneDeg = this._clampTriggerAngle(rawAngle || 35);
+        this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 90;
+      }
+
       const keys = gameConfig.keys || {};
       this.leftKey = keys.left || 'ArrowLeft';
       this.rightKey = keys.right || 'ArrowRight';
+    }
+
+    setTriggerAngle(deg) {
+      this.deadzoneDeg = this._clampTriggerAngle(deg);
+      if (this.enabled) {
+        this._processTilt(this.rawTiltDeg);
+      } else {
+        this._emitVisualUpdate();
+      }
+      return this.deadzoneDeg;
+    }
+
+    /**
+     * Silently resets 3-lane portrait tracker back to Center (0) without firing a key
+     */
+    resetLaneCenter() {
+      this.currentLane = 0;
+      if (this.mode === 'portrait-lanes') {
+        this.activeSteerDir = null;
+      }
+      this._emitVisualUpdate();
+    }
+
+    /**
+     * Temporarily suppresses portrait tilt-lane transitions (e.g. for 400ms after a manual left/right corner swipe)
+     */
+    suppressLaneSteps(durationMs = 400) {
+      const ms = Math.max(0, Number(durationMs) || 400);
+      this.suppressLaneUntil = performance.now() + ms;
     }
 
     static needsIOSPermission() {
@@ -68,13 +128,17 @@
       if (!this.enabled) return;
       this.enabled = false;
       window.removeEventListener('deviceorientation', this._boundHandleOrientation, true);
-      this._releaseActiveSteer();
+      if (this.mode === 'landscape-wheel') {
+        this._releaseActiveSteer();
+      } else {
+        this.activeSteerDir = null;
+      }
       this.calibratedDeg = 0;
       this._emitVisualUpdate();
     }
 
     /**
-     * Manual tilt override (used when dragging the 156px wheel dial on desktop preview)
+     * Manual tilt override (used when dragging the 156px wheel dial or testing portrait lanes on desktop preview)
      */
     setManualTilt(deg) {
       if (!this.enabled) return;
@@ -101,6 +165,14 @@
       if (event.beta === null && event.gamma === null) return;
 
       this.hasSensorEvents = true;
+
+      if (this.mode === 'portrait-lanes') {
+        const gamma = Math.max(-90, Math.min(90, Number(event.gamma) || 0));
+        this.rawTiltDeg = gamma;
+        this._processTilt(gamma);
+        return;
+      }
+
       const angle = this._getScreenAngle();
       const beta = Number(event.beta) || 0;
       const gamma = Number(event.gamma) || 0;
@@ -122,6 +194,39 @@
     }
 
     _processTilt(rawDeg) {
+      if (this.mode === 'portrait-lanes') {
+        const maxLim = this.maxSteerDeg || 45;
+        let clampedGamma = Number(rawDeg) || 0;
+        if (clampedGamma > 90) clampedGamma = 90;
+        if (clampedGamma < -90) clampedGamma = -90;
+        this.calibratedDeg = Math.max(-maxLim, Math.min(maxLim, clampedGamma));
+
+        const threshold = this.deadzoneDeg || 14;
+        let targetLane = 0;
+        if (clampedGamma <= -threshold) {
+          targetLane = -1;
+        } else if (clampedGamma >= threshold) {
+          targetLane = 1;
+        }
+
+        if (targetLane !== this.currentLane && performance.now() >= this.suppressLaneUntil) {
+          while (this.currentLane !== targetLane) {
+            if (targetLane > this.currentLane) {
+              this.currentLane += 1;
+              this.onSendKey({ type: 'key', key: this.rightKey });
+            } else {
+              this.currentLane -= 1;
+              this.onSendKey({ type: 'key', key: this.leftKey });
+            }
+          }
+        }
+
+        this.activeSteerDir =
+          this.currentLane === -1 ? 'LEFT' : this.currentLane === 1 ? 'RIGHT' : null;
+        this._emitVisualUpdate();
+        return;
+      }
+
       const maxLim = this.maxSteerDeg || 90;
       let clampedTilt = Number(rawDeg) || 0;
       if (clampedTilt > maxLim) clampedTilt = maxLim;
@@ -129,7 +234,7 @@
 
       this.calibratedDeg = clampedTilt;
 
-      const threshold = this.deadzoneDeg || 45;
+      const threshold = this.deadzoneDeg || 35;
       let nextDir = null;
       if (clampedTilt <= -threshold) {
         nextDir = 'LEFT';
@@ -138,10 +243,10 @@
       }
 
       if (nextDir !== this.activeSteerDir) {
-        // Release previous steering key when returning to the [-45°, +45°] neutral sector
+        // Release previous steering key when returning to the neutral sector
         this._releaseActiveSteer();
 
-        // Fire keyDown when entering the 45°–90° shaded activation sector
+        // Fire keyDown when entering the shaded activation sector
         if (nextDir === 'LEFT') {
           this.activeSteerDir = 'LEFT';
           if (this.activeHeldKey !== this.leftKey) {
@@ -178,6 +283,8 @@
         Math.min(this.maxSteerDeg, this.calibratedDeg)
       );
       this.onSteerUpdate({
+        mode: this.mode,
+        currentLane: this.currentLane,
         angleDeg: Math.round(this.calibratedDeg),
         rawAngleDeg: this.calibratedDeg,
         visualAngleDeg: clampedVisual,

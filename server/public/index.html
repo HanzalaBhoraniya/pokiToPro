@@ -508,15 +508,17 @@
           grid.innerHTML = games
             .map((g) => {
               const badge =
-                g.controllerType === 'one-button'
-                  ? '1-BTN • SWIPE'
-                  : g.controllerType === 'swipe-4way'
-                    ? 'SWIPE'
-                    : g.controllerType === 'steer-2way'
-                      ? 'GYRO / ARROWS'
-                      : g.controllerType === 'gyro-steer'
-                        ? 'GYRO'
-                        : 'D-PAD';
+                g.controllerType === 'tilt-swipe'
+                  ? 'TILT + SWIPE'
+                  : g.controllerType === 'one-button'
+                    ? '1-BTN • SWIPE'
+                    : g.controllerType === 'swipe-4way'
+                      ? 'SWIPE'
+                      : g.controllerType === 'steer-2way'
+                        ? 'GYRO / ARROWS'
+                        : g.controllerType === 'gyro-steer'
+                          ? 'GYRO'
+                          : 'D-PAD';
               const safeTitle = escapeHtml(g.title);
               const safeThumb = escapeHtml(g.thumbnail);
               const safeBadge = escapeHtml(badge);

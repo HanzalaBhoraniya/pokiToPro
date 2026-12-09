@@ -7,6 +7,9 @@
     "controllerType": "swipe-4way",
     "swipeThresholdPx": 28,
     "doubleTapKey": "Space",
+    "leftDockLabel": "PLAY / TAP",
+    "rightDockLabel": "HOVERBOARD",
+    "menuHint": "TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD",
     "startTap": {
       "x": 0.50,
       "y": 0.75
@@ -15,7 +18,8 @@
       "up": "ArrowUp",
       "down": "ArrowDown",
       "left": "ArrowLeft",
-      "right": "ArrowRight"
+      "right": "ArrowRight",
+      "action": "Space"
     },
     "category": "Endless Runner",
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/81a05226-4d7c-41a6-a7c5-086104741289.png"
@@ -27,9 +31,12 @@
     "url": "https://poki.com/en/g/tunnel-rush",
     "controllerType": "steer-2way",
     "defaultSteerMode": "gyro",
-    "deadzoneDeg": 45,
+    "promptModeOnLaunch": true,
+    "defaultTriggerAngleDeg": 35,
+    "deadzoneDeg": 35,
     "maxSteerDeg": 90,
     "rightPedalLabel": "SELECT / B",
+    "menuHint": "TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM",
     "startTap": {
       "x": 0.50,
       "y": 0.72
@@ -47,9 +54,14 @@
     "slug": "temple-run-2",
     "title": "Temple Run 2",
     "url": "https://poki.com/en/g/temple-run-2",
-    "controllerType": "swipe-4way",
+    "controllerType": "tilt-swipe",
     "swipeThresholdPx": 28,
     "doubleTapKey": "Space",
+    "deadzoneDeg": 14,
+    "maxSteerDeg": 45,
+    "leftDockLabel": "RUN / TAP",
+    "rightDockLabel": "POWERUP",
+    "menuHint": "TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS",
     "startTap": {
       "x": 0.50,
       "y": 0.80
@@ -58,7 +70,8 @@
       "up": "ArrowUp",
       "down": "ArrowDown",
       "left": "ArrowLeft",
-      "right": "ArrowRight"
+      "right": "ArrowRight",
+      "action": "Space"
     },
     "category": "Endless Runner",
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/b5c8b617f65be7cc4d56dd3657590ae7.png"
@@ -70,6 +83,9 @@
     "url": "https://poki.com/en/g/crossy-road",
     "controllerType": "dpad",
     "holdMode": false,
+    "leftDockLabel": "PLAY / TAP",
+    "rightDockLabel": "HOP / B",
+    "menuHint": "D-PAD TO HOP • TAP PLAY ON MENU",
     "startTap": {
       "x": 0.50,
       "y": 0.78
@@ -92,6 +108,9 @@
     "controllerType": "swipe-4way",
     "swipeThresholdPx": 24,
     "doubleTapKey": "Space",
+    "leftDockLabel": "PLAY / TAP",
+    "rightDockLabel": "FREEZE / B",
+    "menuHint": "TAP PLAY • SWIPE WALL TO WALL",
     "startTap": {
       "x": 0.50,
       "y": 0.75
@@ -100,7 +119,8 @@
       "up": "ArrowUp",
       "down": "ArrowDown",
       "left": "ArrowLeft",
-      "right": "ArrowRight"
+      "right": "ArrowRight",
+      "action": "Space"
     },
     "category": "Retro Labyrinth",
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/e4653f2f-9464-4899-9431-24417173b3a0.png"
@@ -112,7 +132,9 @@
     "url": "https://poki.com/en/g/stickman-hook",
     "controllerType": "one-button",
     "primaryKey": "Space",
-    "primaryLabel": "TAP / HOLD",
+    "primaryLabel": "SWING",
+    "startLabel": "PLAY / TAP",
+    "menuHint": "HOLD TO SWING • SWIPE FOR LEVELS",
     "swipeThresholdPx": 32,
     "startTap": {
       "x": 0.50,
@@ -135,7 +157,9 @@
     "url": "https://poki.com/en/g/jetpack-joyride",
     "controllerType": "one-button",
     "primaryKey": "Space",
-    "primaryLabel": "TAP / HOLD",
+    "primaryLabel": "FLY",
+    "startLabel": "PLAY / TAP",
+    "menuHint": "HOLD TO FLY • SWIPE FOR MENUS",
     "swipeThresholdPx": 32,
     "startTap": {
       "x": 0.50,
@@ -158,7 +182,9 @@
     "url": "https://poki.com/en/g/neon-challenge-legends",
     "controllerType": "one-button",
     "primaryKey": "Space",
-    "primaryLabel": "TAP / HOLD",
+    "primaryLabel": "JUMP",
+    "startLabel": "PLAY / TAP",
+    "menuHint": "TAP OR HOLD TO JUMP • SWIPE FOR LEVELS",
     "swipeThresholdPx": 32,
     "startTap": {
       "x": 0.50,

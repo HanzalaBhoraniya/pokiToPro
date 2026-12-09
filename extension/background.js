@@ -465,6 +465,9 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
       muted: hostSessionState.muted,
       game: hostSessionState.game
     });
+    chrome.runtime
+      .sendMessage({ type: 'REQUEST_OFFSCREEN_TELEMETRY' })
+      .catch(() => {});
   });
 
   return {
@@ -610,6 +613,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ----------------------------------------------------------------------------
 // 6. Routing Controller Inputs to Locked Tab (In-Memory Port Fast Lane)
 // ----------------------------------------------------------------------------
+let lastCommandAction = '';
+let lastCommandTs = 0;
+
 async function handleControllerInputPacket(packet) {
   if (!consoleModeEnabled) return;
 
@@ -629,6 +635,13 @@ async function handleControllerInputPacket(packet) {
   // 1. Hardware Utility Bar Commands (PAUSE, MUTE, HOME)
   if (packet.type === 'command') {
     const action = String(packet.action || '').toUpperCase();
+    const nowCmdTs = Date.now();
+    // Deduplicate redundant P2P + Socket.IO Relay command delivery within 180ms
+    if (action === lastCommandAction && nowCmdTs - lastCommandTs < 180) {
+      return;
+    }
+    lastCommandAction = action;
+    lastCommandTs = nowCmdTs;
 
     if (action === 'MUTE') {
       try {
@@ -647,6 +660,7 @@ async function handleControllerInputPacket(packet) {
       sendReleaseAllToLockedTab(lockedTabId);
       hostSessionState.mode = 'lobby';
       hostSessionState.game = null;
+      persistSessionState();
       updateOffscreenState({ mode: 'lobby', game: null });
       await ensureWindowFullscreen(lockedTabId);
       const targetLobbyUrl = hostSessionState.lobbyUrl || 'https://poki.com/';

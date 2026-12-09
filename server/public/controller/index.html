@@ -137,6 +137,45 @@
           </div>
 
           <div class="strip-right">
+            <button
+              type="button"
+              class="tilt-strip-pill"
+              id="btn-portrait-ios-perm"
+              style="display: none"
+              title="Enable Motion Sensors for Portrait Lane Tilt"
+            >
+              ENABLE TILT
+            </button>
+            <button
+              type="button"
+              class="tilt-strip-pill"
+              id="btn-lane-recenter"
+              style="display: none"
+              title="Silently align lane state back to Center"
+            >
+              CENTER
+            </button>
+            <button
+              type="button"
+              class="tilt-strip-pill tilt-toggle-pill is-on"
+              id="btn-tilt-toggle"
+              style="display: none"
+              title="Toggle Portrait Tilt Lane Shifting On or Off"
+            >
+              TILT: ON
+            </button>
+            <button
+              type="button"
+              class="hw-icon-btn"
+              id="btn-controller-settings"
+              aria-label="Controller Settings"
+              title="Controller Settings"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
             <button type="button" class="hw-icon-btn" id="btn-hw-pause" aria-label="Pause Game" title="Pause (Esc)">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="6" y="5" width="4" height="14" rx="1"></rect>
@@ -156,9 +195,22 @@
         </header>
 
         <div class="playing-stage">
-          <!-- Upper 72% Option 1: Swipe Arena (controllerType === 'swipe-4way') -->
+          <!-- Upper 72% Option 1: Swipe Arena (controllerType === 'swipe-4way' | 'tilt-swipe') -->
           <div class="swipe-arena" id="swipe-arena">
             <canvas class="swipe-canvas" id="swipe-canvas"></canvas>
+
+            <!-- 3-Segment Portrait Lane Indicator (visible when controllerType === 'tilt-swipe') -->
+            <div
+              class="runner-lane-bar"
+              id="runner-lane-bar"
+              style="display: none"
+              role="group"
+              aria-label="3-Lane Tilt Indicator"
+            >
+              <div class="runner-lane-seg" id="lane-seg-left" data-lane="-1">◀ LEFT</div>
+              <div class="runner-lane-seg is-active" id="lane-seg-center" data-lane="0">CENTER</div>
+              <div class="runner-lane-seg" id="lane-seg-right" data-lane="1">RIGHT ▶</div>
+            </div>
 
             <span class="edge-chevron up is-flashed" id="guide-up">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
@@ -189,7 +241,7 @@
             </div>
 
             <div class="arena-hud-bottom">
-              SWIPE ARENA • <span id="arena-game-title">SUBWAY SURFERS</span>
+              <span id="swipe-menu-hint">TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD</span> • <span id="arena-game-title">SUBWAY SURFERS</span>
             </div>
           </div>
 
@@ -216,7 +268,7 @@
             </div>
 
             <div class="arena-hud-bottom">
-              ARCADE D-PAD • <span id="dpad-game-title">CROSSY ROAD</span>
+              <span id="dpad-menu-hint">D-PAD TO HOP • TAP PLAY ON MENU</span> • <span id="dpad-game-title">CROSSY ROAD</span>
             </div>
           </div>
 
@@ -230,30 +282,30 @@
             <span class="edge-chevron right" id="onebtn-guide-right" aria-hidden="true">▶</span>
 
             <div class="onebtn-center-ring" id="onebtn-center-ring">
-              <span class="onebtn-main-label" id="onebtn-main-label">TAP / HOLD</span>
+              <span class="onebtn-main-label" id="onebtn-main-label">SWING</span>
               <span class="onebtn-sub-label" id="onebtn-sub-label">SPACE • ACTION</span>
             </div>
 
             <div class="arena-hud-bottom">
-              HOLD TO PLAY • SWIPE FOR MENU ARROWS • <span id="onebtn-game-title">STICKMAN HOOK</span>
+              <span id="onebtn-menu-hint">HOLD TO SWING • SWIPE FOR LEVELS</span> • <span id="onebtn-game-title">STICKMAN HOOK</span>
             </div>
           </div>
 
           <!-- Lower 28% — 2-Button Console Action Dock (swipe-4way & dpad) -->
           <div class="action-dock" id="action-dock">
             <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
-              <span class="dock-btn-main">START / A</span>
+              <span class="dock-btn-main" id="btn-dock-start-label">PLAY / TAP</span>
             </button>
             <button type="button" class="dock-btn dock-btn-action" id="btn-dock-action">
-              <span class="dock-btn-main">ACTION / B</span>
+              <span class="dock-btn-main" id="btn-dock-action-label">HOVERBOARD</span>
             </button>
           </div>
 
           <!-- Lower 24% — Full-Width One-Button Dock (controllerType === 'one-button') -->
           <div class="one-button-dock" id="one-button-dock" style="display: none">
             <button type="button" class="onebtn-start-btn" id="btn-onebtn-start">
-              <span class="onebtn-start-main">START / A</span>
-              <span class="onebtn-start-sub">PLAY • RETRY TAP</span>
+              <span class="onebtn-start-main" id="btn-onebtn-start-label">PLAY / TAP</span>
+              <span class="onebtn-start-sub" id="btn-onebtn-start-sub">PLAY • RETRY TAP</span>
             </button>
           </div>
         </div>
@@ -304,6 +356,18 @@
             >
               MODE: GYRO
             </button>
+            <button
+              type="button"
+              class="hw-icon-btn gyro-hw-icon"
+              id="btn-gyro-settings"
+              aria-label="Steering Settings"
+              title="Steering Settings"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
             <button type="button" class="hw-icon-btn gyro-hw-icon" id="btn-gyro-pause" aria-label="Pause Game">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="6" y="5" width="4" height="14" rx="1"></rect>
@@ -326,67 +390,87 @@
         <div class="gyro-cockpit" id="gyro-mode-cockpit">
           <!-- Left Thumb Pedal (25% width, full height) -->
           <button type="button" class="gyro-pedal gyro-pedal-start" id="btn-gyro-start">
-            <span class="gyro-pedal-label">START / A</span>
+            <span class="gyro-pedal-label" id="gyro-pedal-left-label">START / A</span>
           </button>
 
           <!-- Center Steering Dial Housing (50% width, full height) -->
           <div class="gyro-dial-housing" id="gyro-dial-housing">
-            <span class="gyro-flank-indicator left" id="gyro-ind-left">◀ LEFT</span>
+            <div class="gyro-dial-row">
+              <span class="gyro-flank-indicator left" id="gyro-ind-left">◀ LEFT</span>
 
-            <!-- 156px Circular Attitude Dial with 0° Horizontal Reference & 45°–90° Shaded Activation Sectors -->
-            <div
-              class="gyro-dial-circle"
-              id="gyro-dial-circle"
-              title="Hold phone horizontal (0°) for Neutral; bend 45°–90° left or right to steer"
-            >
-              <svg
-                class="gyro-sector-svg"
-                viewBox="0 0 156 156"
-                width="156"
-                height="156"
-                aria-hidden="true"
+              <!-- Circular Attitude Dial with 0° Horizontal Reference & Dynamic Shaded Activation Sectors -->
+              <div
+                class="gyro-dial-circle"
+                id="gyro-dial-circle"
+                title="Hold phone horizontal (0°) for Neutral; bend past trigger angle left or right to steer"
               >
-                <!-- Left 45°–90° Shaded Activation Wedge (-45° to -90°) -->
-                <path
-                  id="gyro-sector-left"
-                  class="gyro-sector-wedge"
-                  d="M 78 78 L 78 152 A 74 74 0 0 1 25.67 130.33 Z"
-                />
-                <!-- Right 45°–90° Shaded Activation Wedge (+45° to +90°) -->
-                <path
-                  id="gyro-sector-right"
-                  class="gyro-sector-wedge"
-                  d="M 78 78 L 130.33 130.33 A 74 74 0 0 1 78 152 Z"
-                />
-                <!-- Vertical 90° Axis Line -->
-                <line x1="78" y1="6" x2="78" y2="150" class="gyro-ref-line-90" />
-                <!-- Horizontal 0° Neutral Gravity Reference Line -->
-                <line x1="6" y1="78" x2="150" y2="78" class="gyro-ref-line-0" />
-                <!-- Two 45° Diagonal Activation Threshold Lines -->
-                <line x1="25.67" y1="130.33" x2="130.33" y2="25.67" class="gyro-ref-line-45" />
-                <line x1="25.67" y1="25.67" x2="130.33" y2="130.33" class="gyro-ref-line-45" />
-              </svg>
+                <svg
+                  class="gyro-sector-svg"
+                  viewBox="0 0 156 156"
+                  width="156"
+                  height="156"
+                  aria-hidden="true"
+                >
+                  <!-- Left Dynamic Shaded Activation Wedge (-triggerAngle° to -90°) -->
+                  <path
+                    id="gyro-sector-left"
+                    class="gyro-sector-wedge"
+                    d="M 78 78 L 78 152 A 74 74 0 0 1 17.38 120.44 Z"
+                  />
+                  <!-- Right Dynamic Shaded Activation Wedge (+triggerAngle° to +90°) -->
+                  <path
+                    id="gyro-sector-right"
+                    class="gyro-sector-wedge"
+                    d="M 78 78 L 138.62 120.44 A 74 74 0 0 1 78 152 Z"
+                  />
+                  <!-- Vertical 90° Axis Line -->
+                  <line x1="78" y1="6" x2="78" y2="150" class="gyro-ref-line-90" />
+                  <!-- Horizontal 0° Neutral Gravity Reference Line -->
+                  <line x1="6" y1="78" x2="150" y2="78" class="gyro-ref-line-0" />
+                  <!-- Two Dynamic Diagonal Activation Threshold Lines -->
+                  <line
+                    id="gyro-ref-line-diag-1"
+                    x1="17.38"
+                    y1="120.44"
+                    x2="138.62"
+                    y2="35.56"
+                    class="gyro-ref-line-45"
+                  />
+                  <line
+                    id="gyro-ref-line-diag-2"
+                    x1="17.38"
+                    y1="35.56"
+                    x2="138.62"
+                    y2="120.44"
+                    class="gyro-ref-line-45"
+                  />
+                </svg>
 
-              <!-- Rotating Electric Cyan Horizon Bar -->
-              <div class="gyro-horizon-rotor" id="gyro-horizon-rotor">
-                <div class="gyro-horizon-bar"></div>
+                <!-- Rotating Electric Cyan Horizon Bar -->
+                <div class="gyro-horizon-rotor" id="gyro-horizon-rotor">
+                  <div class="gyro-horizon-bar"></div>
+                </div>
+
+                <!-- Tabular Degree Readout (-90° to +90°) -->
+                <div class="gyro-degree-readout tabular" id="gyro-degree-readout">+0°</div>
+
+                <!-- One-Tap iOS Motion Sensor Permission Overlay -->
+                <button
+                  type="button"
+                  class="gyro-ios-perm-btn"
+                  id="btn-gyro-ios-perm"
+                  style="display: none"
+                >
+                  Enable Motion Sensors
+                </button>
               </div>
 
-              <!-- Tabular Degree Readout (-90° to +90°) -->
-              <div class="gyro-degree-readout tabular" id="gyro-degree-readout">+0°</div>
-
-              <!-- One-Tap iOS Motion Sensor Permission Overlay -->
-              <button
-                type="button"
-                class="gyro-ios-perm-btn"
-                id="btn-gyro-ios-perm"
-                style="display: none"
-              >
-                Enable Motion Sensors
-              </button>
+              <span class="gyro-flank-indicator right" id="gyro-ind-right">RIGHT ▶</span>
             </div>
 
-            <span class="gyro-flank-indicator right" id="gyro-ind-right">RIGHT ▶</span>
+            <div class="gyro-menu-hint" id="gyro-menu-hint">
+              TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM
+            </div>
           </div>
 
           <!-- Right Thumb Pedal (25% width, full height) -->
@@ -419,6 +503,9 @@
             >
               <span class="gyro-pedal-label" id="arrow-mode-right-label">SELECT / B</span>
             </button>
+            <div class="gyro-menu-hint arrows-menu-hint" id="arrows-menu-hint">
+              TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM
+            </div>
           </div>
 
           <!-- Right Thumb Zone (28% width, full height): Holdable RIGHT Arrow Pedal -->
@@ -427,7 +514,321 @@
             <span class="steer-arrow-text">RIGHT</span>
           </button>
         </div>
+
+        <!-- Launch-Time Steering Mode Picker Overlay for steer-2way games -->
+        <div class="steer-mode-picker" id="steer-mode-picker" aria-label="Choose Steering Mode">
+          <div class="steer-picker-panel">
+            <div class="steer-picker-kicker">CHOOSE STEERING CONTROLLER</div>
+            <div class="steer-picker-cards">
+              <button type="button" class="steer-picker-card" id="btn-pick-gyro">
+                <span class="steer-picker-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <circle cx="12" cy="12" r="2.5"></circle>
+                    <line x1="3.5" y1="12" x2="9.5" y2="12"></line>
+                    <line x1="14.5" y1="12" x2="20.5" y2="12"></line>
+                    <line x1="12" y1="14.5" x2="12" y2="20.5"></line>
+                  </svg>
+                </span>
+                <span class="steer-picker-title">GYRO WHEEL</span>
+                <span class="steer-picker-desc">Bend phone left/right to steer</span>
+              </button>
+
+              <button type="button" class="steer-picker-card" id="btn-pick-arrows">
+                <span class="steer-picker-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="10 17 5 12 10 7"></polyline>
+                    <polyline points="14 7 19 12 14 17"></polyline>
+                  </svg>
+                </span>
+                <span class="steer-picker-title">2-ARROW MODE</span>
+                <span class="steer-picker-desc">Landscape Left/Right thumb pedals</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
+
+      <!-- ===================================================================
+           CONTEXT-AWARE CONTROLLER SETTINGS GEAR MODAL (#ctrl-settings-modal)
+           =================================================================== -->
+      <aside
+        class="ctrl-settings-modal"
+        id="ctrl-settings-modal"
+        aria-label="Controller Settings"
+        aria-hidden="true"
+      >
+        <div class="settings-card" id="ctrl-settings-card" role="dialog" aria-modal="true">
+          <header class="settings-card-header">
+            <div class="settings-header-titles">
+              <span class="settings-kicker">CONTROLLER TUNING</span>
+              <h2 class="settings-modal-title" id="settings-modal-title">SWIPE-4WAY SETTINGS</h2>
+            </div>
+            <button type="button" class="btn-settings-done" id="btn-close-ctrl-settings">
+              DONE
+            </button>
+          </header>
+
+          <div class="settings-card-body">
+            <!-- 1. swipe-4way Profile Settings (#settings-group-swipe) -->
+            <div class="settings-group" id="settings-group-swipe">
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Swipe Sensitivity</span>
+                  <span class="settings-value tabular" id="val-swipe-threshold">28px • Balanced</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-swipe-threshold"
+                  min="16"
+                  max="50"
+                  step="2"
+                  value="28"
+                />
+                <div class="settings-scale-hints">
+                  <span>16px Hair-Trigger</span>
+                  <span>28px Balanced</span>
+                  <span>50px Deliberate</span>
+                </div>
+              </div>
+
+              <div class="settings-row">
+                <div class="settings-label-wrap">
+                  <span class="settings-label">Double-Tap Action (Space)</span>
+                  <span class="settings-sub">Double-tap arena for Hoverboard / Powerup</span>
+                </div>
+                <button
+                  type="button"
+                  class="settings-toggle-pill is-on"
+                  id="set-double-tap"
+                  aria-pressed="true"
+                >
+                  ON
+                </button>
+              </div>
+
+              <div class="settings-row">
+                <div class="settings-label-wrap">
+                  <span class="settings-label">Neon Swipe Trail</span>
+                  <span class="settings-sub">Show electric cyan stroke &amp; burst particles</span>
+                </div>
+                <button
+                  type="button"
+                  class="settings-toggle-pill is-on"
+                  id="set-swipe-trail"
+                  aria-pressed="true"
+                >
+                  ON
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. steer-2way Profile Settings (#settings-group-steer) -->
+            <div class="settings-group" id="settings-group-steer" style="display: none">
+              <div class="settings-row settings-row-col">
+                <span class="settings-label">Steering Mode</span>
+                <div class="settings-segmented" id="set-steer-mode" role="group" aria-label="Steering Mode">
+                  <button
+                    type="button"
+                    class="seg-btn is-active"
+                    data-steer-mode="gyro"
+                  >
+                    GYRO WHEEL
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    data-steer-mode="arrows"
+                  >
+                    2-ARROW MODE
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Bend Trigger Angle</span>
+                  <span class="settings-value tabular" id="val-steer-angle">35°</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-steer-angle"
+                  min="10"
+                  max="65"
+                  step="5"
+                  value="35"
+                />
+                <div class="settings-scale-hints">
+                  <span>10° Quick Tilt</span>
+                  <span>35° Standard</span>
+                  <span>65° Deep Bend</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. tilt-swipe Profile Settings (#settings-group-runner) -->
+            <div class="settings-group" id="settings-group-runner" style="display: none">
+              <div class="settings-row">
+                <div class="settings-label-wrap">
+                  <span class="settings-label">Tilt Lane Steering</span>
+                  <span class="settings-sub">Tilt phone in portrait to step Left / Center / Right</span>
+                </div>
+                <button
+                  type="button"
+                  class="settings-toggle-pill is-on"
+                  id="set-runner-tilt-enabled"
+                  aria-pressed="true"
+                >
+                  ON
+                </button>
+              </div>
+
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Lane Tilt Angle</span>
+                  <span class="settings-value tabular" id="val-runner-tilt-angle">14°</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-runner-tilt-angle"
+                  min="8"
+                  max="30"
+                  step="2"
+                  value="14"
+                />
+                <div class="settings-scale-hints">
+                  <span>8° Fast Step</span>
+                  <span>14° Default</span>
+                  <span>30° Wide Tilt</span>
+                </div>
+              </div>
+
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Jump / Slide Swipe Sensitivity</span>
+                  <span class="settings-value tabular" id="val-runner-swipe-threshold">28px</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-runner-swipe-threshold"
+                  min="18"
+                  max="48"
+                  step="2"
+                  value="28"
+                />
+                <div class="settings-scale-hints">
+                  <span>18px Fast</span>
+                  <span>28px Balanced</span>
+                  <span>48px Firm</span>
+                </div>
+              </div>
+
+              <button type="button" class="btn-settings-action" id="btn-runner-resync-lane">
+                RE-SYNC CENTER LANE
+              </button>
+            </div>
+
+            <!-- 4. dpad Profile Settings (#settings-group-dpad) -->
+            <div class="settings-group" id="settings-group-dpad" style="display: none">
+              <div class="settings-row settings-row-col">
+                <span class="settings-label">Input Mode</span>
+                <div class="settings-segmented" id="set-dpad-hold" role="group" aria-label="D-Pad Input Mode">
+                  <button
+                    type="button"
+                    class="seg-btn is-active"
+                    data-hold-mode="false"
+                  >
+                    TAP PULSE
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    data-hold-mode="true"
+                  >
+                    HOLD KEY
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-row settings-row-col">
+                <span class="settings-label">D-Pad Size</span>
+                <div class="settings-segmented" id="set-dpad-size" role="group" aria-label="D-Pad Size">
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    data-dpad-scale="0.9"
+                  >
+                    COMPACT
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn is-active"
+                    data-dpad-scale="1"
+                  >
+                    STANDARD
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    data-dpad-scale="1.15"
+                  >
+                    LARGE
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. one-button Profile Settings (#settings-group-onebtn) -->
+            <div class="settings-group" id="settings-group-onebtn" style="display: none">
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Menu Swipe Threshold</span>
+                  <span class="settings-value tabular" id="val-onebtn-swipe">32px</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-onebtn-swipe"
+                  min="22"
+                  max="60"
+                  step="2"
+                  value="32"
+                />
+                <div class="settings-scale-hints">
+                  <span>22px Easy Menu Swipe</span>
+                  <span>60px Lock Out Swipes</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Shared Universal Footer (Visible on all profiles) -->
+            <div class="settings-universal-footer">
+              <div class="settings-row settings-row-col">
+                <span class="settings-label">Haptic Vibration</span>
+                <div class="settings-segmented" id="set-haptic-level" role="group" aria-label="Haptic Vibration">
+                  <button type="button" class="seg-btn" data-haptic-ms="0">
+                    OFF
+                  </button>
+                  <button type="button" class="seg-btn" data-haptic-ms="12">
+                    LIGHT
+                  </button>
+                  <button type="button" class="seg-btn is-active" data-haptic-ms="30">
+                    STRONG
+                  </button>
+                </div>
+              </div>
+
+              <button type="button" class="btn-reset-defaults" id="btn-reset-ctrl-settings">
+                Reset to Game Defaults
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
 
       <!-- ===================================================================
            PAIR WITH TV GLASS CARD (When no ?room=XXXX is in URL)

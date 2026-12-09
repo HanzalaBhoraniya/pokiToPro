@@ -258,12 +258,25 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const room = rooms.get(code);
+    let room = rooms.get(code);
+    if (room && room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
     if (!room) {
-      const errResp = { ok: false, error: `Room "${code}" not found. Check the TV screen.` };
-      socket.emit('room:error', errResp);
-      if (typeof ack === 'function') ack(errResp);
-      return;
+      room = {
+        code,
+        hostSocketId: null,
+        controllerSocketId: socket.id,
+        state: {
+          mode: 'lobby',
+          game: null,
+          muted: false
+        },
+        createdAt: Date.now(),
+        cleanupTimer: null
+      };
+      rooms.set(code, room);
     }
 
     // Leave any previous room this controller was in

@@ -103,6 +103,7 @@
   let dataChannel = null;
   let pendingIceCandidates = [];
   let fallbackTimer = null;
+  let disconnectGraceTimer = null;
 
   let currentHostState = {
     mode: 'lobby',
@@ -292,14 +293,14 @@
     });
 
     socket.on('controller:connected', async () => {
+      if (disconnectGraceTimer) {
+        clearTimeout(disconnectGraceTimer);
+        disconnectGraceTimer = null;
+      }
       controllerConnected = true;
       syncStateToController();
 
-      if (
-        isP2PDataChannelOpen() &&
-        pc &&
-        (pc.connectionState === 'connected' || pc.iceConnectionState === 'connected')
-      ) {
+      if (isP2PDataChannelOpen()) {
         transportMode = 'p2p';
         broadcastTelemetry(true);
         return;
@@ -309,12 +310,26 @@
     });
 
     socket.on('controller:disconnected', () => {
-      controllerConnected = false;
-      rttSamples.length = 0;
-      rttMs = null;
-      cleanupPeerConnection();
-      transportMode = socket && socket.connected ? 'ready' : 'waking';
-      broadcastTelemetry(true);
+      // Never tear down an active WebRTC P2P DataChannel when the signaling socket cycles
+      if (isP2PDataChannelOpen()) {
+        controllerConnected = true;
+        transportMode = 'p2p';
+        broadcastTelemetry(true);
+        return;
+      }
+      if (disconnectGraceTimer) {
+        clearTimeout(disconnectGraceTimer);
+      }
+      disconnectGraceTimer = setTimeout(() => {
+        disconnectGraceTimer = null;
+        if (isP2PDataChannelOpen()) return;
+        controllerConnected = false;
+        rttSamples.length = 0;
+        rttMs = null;
+        cleanupPeerConnection();
+        transportMode = socket && socket.connected ? 'ready' : 'waking';
+        broadcastTelemetry(true);
+      }, 8000);
     });
 
     // WebRTC Answer from Controller
