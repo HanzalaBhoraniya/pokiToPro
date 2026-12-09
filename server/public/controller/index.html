@@ -2,124 +2,204 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Poki to Pro — Mobile Controller (Stage 1 Status)</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#09090B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="PokiPro" />
+    <title>Poki to Pro — Smart TV Controller</title>
+    <link rel="manifest" href="/controller/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/controller/icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
-    <style>
-      :root {
-        --bg: #09090B;
-        --card: #131318;
-        --cyan: #00E5FF;
-        --violet: #7C3AED;
-        --emerald: #10B981;
-        --border: rgba(255, 255, 255, 0.08);
-      }
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
-      body {
-        min-height: 100dvh;
-        background-color: var(--bg);
-        background-image: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.12), transparent 65%);
-        color: #FAFAFA;
-        font-family: 'Inter', system-ui, sans-serif;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-      }
-      .shell {
-        width: 100%;
-        max-width: 420px;
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        padding: 28px 24px;
-        text-align: center;
-        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-      }
-      .badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 6px 12px;
-        border-radius: 999px;
-        background: rgba(16, 185, 129, 0.12);
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        color: var(--emerald);
-        font-size: 12px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        margin-bottom: 16px;
-      }
-      .dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--emerald);
-        box-shadow: 0 0 10px var(--emerald);
-      }
-      h1 {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 24px;
-        letter-spacing: 0.04em;
-        margin-bottom: 8px;
-      }
-      p {
-        color: #A1A1AA;
-        font-size: 14px;
-        line-height: 1.5;
-        margin-bottom: 20px;
-      }
-      .status-row {
-        display: flex;
-        justify-content: space-between;
-        padding: 12px 14px;
-        background: rgba(255, 255, 255, 0.03);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        font-size: 13px;
-        margin-bottom: 10px;
-        font-variant-numeric: tabular-nums;
-      }
-      .cyan {
-        color: var(--cyan);
-        font-weight: 600;
-      }
-    </style>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Space+Grotesk:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/controller/styles.css" />
   </head>
   <body>
-    <div class="shell">
-      <div class="badge"><span class="dot"></span> Stage 1 Relay Online</div>
-      <h1>POKI TO PRO</h1>
-      <p>Mobile PWA Controller endpoint is live. Stage 2 will mount the full touch-locked D-Pad &amp; Swipe-4Way arena here.</p>
-      <div class="status-row">
-        <span>Signaling Socket.IO</span>
-        <span class="cyan" id="socket-status">Connecting...</span>
-      </div>
-      <div class="status-row">
-        <span>Test Room Roundtrip</span>
-        <span class="cyan" id="room-status">Pending...</span>
-      </div>
-    </div>
+    <main class="controller-root" id="controller-root">
+      <!-- ===================================================================
+           VIEW A — SMART TV NAVIGATION REMOTE (mode === 'lobby')
+           =================================================================== -->
+      <section class="view-layer is-active" id="view-lobby" aria-label="Smart TV Lobby Remote">
+        <header class="top-strip">
+          <div class="strip-left">
+            <div class="ping-pill mode-p2p" id="lobby-ping-pill">
+              <span class="ping-dot"></span>
+              <span id="lobby-ping-text">P2P • 4ms</span>
+            </div>
+          </div>
+          <div class="strip-right">
+            <button
+              type="button"
+              class="demo-switch-btn"
+              id="demo-switch-to-playing"
+              style="display: none"
+            >
+              TRY IN-GAME VIEW ▶
+            </button>
+            <div class="room-badge tabular" id="lobby-room-badge" title="Tap to change Room Code">
+              ROOM: <span id="lobby-room-code">----</span>
+            </div>
+          </div>
+        </header>
+
+        <div class="lobby-stage">
+          <div class="lobby-header-copy">
+            <div class="lobby-kicker">POKI TO PRO • CONSOLE REMOTE</div>
+            <h1 class="lobby-title">TV LAUNCHER NAVIGATION</h1>
+          </div>
+
+          <!-- 280px Circular Carbon Glass D-Pad -->
+          <div class="dpad-shell" role="group" aria-label="Directional Pad">
+            <button type="button" class="dpad-dir dpad-up" id="dpad-up" aria-label="Up">
+              <span class="chevron-glyph">▲</span>
+            </button>
+            <button type="button" class="dpad-dir dpad-down" id="dpad-down" aria-label="Down">
+              <span class="chevron-glyph">▼</span>
+            </button>
+            <button type="button" class="dpad-dir dpad-left" id="dpad-left" aria-label="Left">
+              <span class="chevron-glyph">◀</span>
+            </button>
+            <button type="button" class="dpad-dir dpad-right" id="dpad-right" aria-label="Right">
+              <span class="chevron-glyph">▶</span>
+            </button>
+
+            <!-- Centered 104px Solid Electric Cyan OK / PLAY Button -->
+            <button type="button" class="dpad-ok" id="dpad-ok" aria-label="OK Play">
+              <span>OK / PLAY</span>
+              <span class="sub">LAUNCH</span>
+            </button>
+          </div>
+
+          <div class="lobby-footer-hint">
+            <div class="last-input-readout" id="last-input-readout">
+              Use D-Pad to highlight game • Tap <strong>OK / PLAY</strong> to start
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           VIEW B — ADAPTIVE SWIPE-4WAY CONTROLLER (mode === 'playing')
+           =================================================================== -->
+      <section class="view-layer" id="view-playing" aria-label="In-Game Swipe-4Way Controller">
+        <header class="top-strip">
+          <div class="strip-left">
+            <div class="ping-pill mode-p2p" id="playing-ping-pill">
+              <span class="ping-dot"></span>
+              <span id="playing-ping-text">P2P • 4ms</span>
+            </div>
+            <button
+              type="button"
+              class="demo-switch-btn"
+              id="demo-switch-to-lobby"
+              style="display: none"
+            >
+              ◀ LOBBY
+            </button>
+          </div>
+
+          <div class="strip-right">
+            <button type="button" class="hw-btn" id="btn-hw-pause" aria-label="Pause Game">
+              ⏸ PAUSE
+            </button>
+            <button type="button" class="hw-btn" id="btn-hw-mute" aria-label="Toggle Mute">
+              🔊 MUTE
+            </button>
+            <button type="button" class="hw-btn hw-btn-home" id="btn-hw-home" aria-label="Return Home">
+              HOME
+            </button>
+          </div>
+        </header>
+
+        <div class="playing-stage">
+          <!-- Upper 72% — Swipe Arena -->
+          <div class="swipe-arena" id="swipe-arena">
+            <canvas class="swipe-canvas" id="swipe-canvas"></canvas>
+
+            <div class="arena-hud-top">
+              <div class="arena-label">
+                SWIPE ARENA • <strong id="arena-game-title">SUBWAY SURFERS</strong>
+              </div>
+              <div class="arena-threshold-tag" id="arena-threshold-tag">28PX THRESHOLD</div>
+            </div>
+
+            <div class="arena-center-guide">
+              <span class="guide-arrow up" id="guide-up">▲</span>
+              <span class="guide-arrow down" id="guide-down">▼</span>
+              <span class="guide-arrow left" id="guide-left">◀</span>
+              <span class="guide-arrow right" id="guide-right">▶</span>
+              <div class="arena-direction-feedback" id="arena-direction-feedback">READY</div>
+            </div>
+
+            <div class="arena-hud-bottom">
+              4-WAY INSTANT SWIPE • DOUBLE-TAP ARENA FOR HOVERBOARD (SPACE)
+            </div>
+          </div>
+
+          <!-- Lower 28% — Console Action Dock -->
+          <div class="action-dock">
+            <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
+              <span class="dock-btn-main">START / A</span>
+              <span class="dock-btn-sub">PLAY • RETRY TAP</span>
+            </button>
+            <button type="button" class="dock-btn dock-btn-action" id="btn-dock-action">
+              <span class="dock-btn-main">ACTION / B</span>
+              <span class="dock-btn-sub">SPACE</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           PAIR WITH TV GLASS CARD (When no ?room=XXXX is in URL)
+           =================================================================== -->
+      <aside class="pairing-backdrop" id="pairing-backdrop" aria-label="Pair with TV">
+        <div class="pairing-card">
+          <div class="pairing-brand">POKI TO PRO • CONTROLLER</div>
+          <h2 class="pairing-title">Pair with TV</h2>
+          <p class="pairing-desc">
+            Scan the QR code on your PC's Poki.com Smart TV screen, or enter the 4-letter Room Code
+            below.
+          </p>
+
+          <div class="room-input-wrap">
+            <input
+              type="text"
+              id="room-code-input"
+              class="room-code-input"
+              maxlength="4"
+              placeholder="ABCD"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+            />
+          </div>
+
+          <div class="pairing-error" id="pairing-error"></div>
+
+          <button type="button" class="btn-connect-cyan" id="btn-connect-room">
+            CONNECT
+          </button>
+
+          <div class="pairing-divider">OR TEST WITHOUT PC</div>
+
+          <button type="button" class="btn-demo-mode" id="btn-demo-mode">
+            Demo Preview Mode (Lobby &amp; In-Game)
+          </button>
+        </div>
+      </aside>
+    </main>
+
     <script src="/socket.io/socket.io.js"></script>
-    <script>
-      const socket = io();
-      const socketEl = document.getElementById('socket-status');
-      const roomEl = document.getElementById('room-status');
-      socket.on('connect', () => {
-        socketEl.textContent = 'Connected (' + socket.id.slice(0, 5) + ')';
-        socket.emit('host:create-room', {}, (res) => {
-          if (res && res.roomCode) {
-            roomEl.textContent = 'ROOM: ' + res.roomCode;
-          }
-        });
-      });
-    </script>
+    <script src="/controller/transport.js"></script>
+    <script src="/controller/app.js"></script>
   </body>
 </html>

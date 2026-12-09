@@ -56,12 +56,13 @@ app.get('/api/status', (req, res) => {
 
 // Serve static assets from server/public/
 const publicDir = path.join(__dirname, 'public');
-app.use(express.static(publicDir));
 
-// Explicit fallback for /controller route
-app.get(['/controller', '/controller/*'], (req, res) => {
+// Serve /controller directly (200 OK without 301 redirect)
+app.get(['/controller', '/controller/'], (req, res) => {
   res.sendFile(path.join(publicDir, 'controller', 'index.html'));
 });
+
+app.use(express.static(publicDir));
 
 // ---------------------------------------------------------------------------
 // Open Multi-Room Matchmaker & WebSocket Fallback Relay

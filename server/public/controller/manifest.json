@@ -1,0 +1,20 @@
+{
+  "id": "/controller/",
+  "name": "Poki to Pro — Smart TV Controller",
+  "short_name": "PokiPro",
+  "description": "Ultra-low-latency WebRTC P2P smartphone controller for Poki to Pro Smart TV console.",
+  "start_url": "/controller/",
+  "scope": "/controller/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "icons": [
+    {
+      "src": "/controller/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
