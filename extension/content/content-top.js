@@ -273,12 +273,37 @@
   // --------------------------------------------------------------------------
   let gamesCatalog = [];
   let selectedIndex = 0;
+  let qrControllerBaseUrl = `${SERVER_URL.replace(/\/+$/, '')}/controller/`;
   let sessionTelemetry = {
     roomCode: '----',
     controllerConnected: false,
     transportMode: 'waking',
     rttMs: null
   };
+
+  async function resolveSmartWifiControllerBaseUrl() {
+    const isLocalServer =
+      SERVER_URL.includes('localhost') || SERVER_URL.includes('127.0.0.1');
+    if (!isLocalServer) {
+      qrControllerBaseUrl = `${SERVER_URL.replace(/\/+$/, '')}/controller/`;
+      return;
+    }
+
+    try {
+      const res = await fetch(`${SERVER_URL.replace(/\/+$/, '')}/api/network-info`, {
+        cache: 'no-store'
+      });
+      if (res.ok) {
+        const info = await res.json();
+        if (info && info.lanIp && info.port) {
+          qrControllerBaseUrl = `http://${info.lanIp}:${info.port}/controller/`;
+          renderPairingDock();
+        }
+      }
+    } catch (_e) {
+      // Keep default SERVER_URL/controller/ fallback
+    }
+  }
 
   async function loadGamesCatalog() {
     // 1. Instant 0ms fallback-games.json bundled in extension
@@ -378,6 +403,7 @@
     };
     window.addEventListener('click', handleUnlockClick, { once: true });
 
+    resolveSmartWifiControllerBaseUrl();
     renderPairingDock();
     renderGameGrid();
     loadGamesCatalog();
@@ -398,7 +424,7 @@
 
     // Render crisp scannable inline SVG QR code whenever a 4-char code is ready
     if (qrFrameEl && code !== '----') {
-      const targetUrl = `${SERVER_URL}/controller/?room=${encodeURIComponent(code)}`;
+      const targetUrl = `${qrControllerBaseUrl}?room=${encodeURIComponent(code)}`;
       if (qrFrameEl.getAttribute('data-url') !== targetUrl) {
         qrFrameEl.innerHTML = QRGenerator.toSVG(targetUrl);
         qrFrameEl.setAttribute('data-url', targetUrl);
@@ -451,6 +477,9 @@
             tabindex="0"
             aria-label="${game.title}"
           >
+            <div class="p2p-card-fallback">
+              <div class="p2p-card-fallback-title">${game.title}</div>
+            </div>
             <img
               class="p2p-card-art"
               src="${game.thumbnail}"
@@ -458,7 +487,7 @@
               referrerpolicy="no-referrer"
             />
             <div class="p2p-card-scrim"></div>
-            <div class="p2p-card-footer">
+            <div class="p2p-card-footer" style="z-index:3">
               <span class="p2p-card-title">${game.title}</span>
               <span class="p2p-card-badge">${badge}</span>
             </div>
@@ -466,6 +495,14 @@
         `;
       })
       .join('');
+
+    // Hide broken external images cleanly so the Obsidian/Cyan/Violet fallback card shines through
+    const imgs = gridEl.querySelectorAll('.p2p-card-art');
+    imgs.forEach((img) => {
+      img.addEventListener('error', () => {
+        img.style.display = 'none';
+      });
+    });
 
     const cards = gridEl.querySelectorAll('.p2p-game-card');
     cards.forEach((card) => {

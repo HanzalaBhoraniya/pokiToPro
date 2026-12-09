@@ -1,11 +1,14 @@
 /**
- * Poki to Pro — Mobile PWA Controller UI & Input Engine
- * Implements View A (Lobby D-Pad Remote) and View B (Playing Swipe-4Way Arena + Action Dock)
- * with WakeLock, iOS-safe Haptics, 28px instant swipe detection, double-tap Space, and cyan trails.
+ * Poki to Pro — Mobile PWA Controller UI & Multi-Controller Engine (app.js)
+ * Supports:
+ * - View A: Smart TV Lobby Remote (280px D-Pad + 104px OK / PLAY)
+ * - View B1: Portrait Swipe-4Way Arena (Subway Surfers, Temple Run 2, Tomb of the Mask)
+ * - View B2: Portrait In-Game Arcade D-Pad with discrete or holdMode keyDown/keyUp (Crossy Road, Stickman Hook, Jetpack Joyride, Geometry Dash)
+ * - View B3: Landscape Gyro Racing-Wheel Cockpit (Tunnel Rush — 844x390 2-row layout)
  */
 (function () {
   // --------------------------------------------------------------------------
-  // 1. Hardware WakeLock & Guarded Haptics
+  // 1. Hardware WakeLock, Orientation Lock & Guarded Haptics
   // --------------------------------------------------------------------------
   let wakeLockSentinel = null;
 
@@ -24,6 +27,14 @@
       requestScreenWakeLock();
     }
   });
+
+  function tryLockOrientation(mode) {
+    try {
+      if (window.screen && window.screen.orientation && typeof window.screen.orientation.lock === 'function') {
+        window.screen.orientation.lock(mode).catch(() => {});
+      }
+    } catch (_e) {}
+  }
 
   function pulseHaptic(durationMs = 25) {
     try {
@@ -48,6 +59,8 @@
   // --------------------------------------------------------------------------
   const viewLobby = document.getElementById('view-lobby');
   const viewPlaying = document.getElementById('view-playing');
+  const viewGyro = document.getElementById('view-gyro');
+
   const pairingBackdrop = document.getElementById('pairing-backdrop');
   const roomCodeInput = document.getElementById('room-code-input');
   const pairingError = document.getElementById('pairing-error');
@@ -56,20 +69,25 @@
 
   const pingPills = [
     document.getElementById('lobby-ping-pill'),
-    document.getElementById('playing-ping-pill')
+    document.getElementById('playing-ping-pill'),
+    document.getElementById('gyro-ping-pill')
   ];
   const pingTexts = [
     document.getElementById('lobby-ping-text'),
-    document.getElementById('playing-ping-text')
+    document.getElementById('playing-ping-text'),
+    document.getElementById('gyro-ping-text')
   ];
   const lobbyRoomCodeEl = document.getElementById('lobby-room-code');
   const lobbyRoomBadge = document.getElementById('lobby-room-badge');
-  const lastInputReadout = document.getElementById('last-input-readout');
 
-  const demoSwitchLobbyBtn = document.getElementById('demo-switch-to-playing');
-  const demoSwitchPlayingBtn = document.getElementById('demo-switch-to-lobby');
+  // Demo mode switchers
+  const demoSwitchToSwipeBtn = document.getElementById('demo-switch-to-swipe');
+  const demoSwitchToDpadBtn = document.getElementById('demo-switch-to-dpad');
+  const demoSwitchToGyroBtn = document.getElementById('demo-switch-to-gyro');
+  const demoCycleModeBtn = document.getElementById('demo-cycle-mode-btn');
+  const demoGyroBackBtn = document.getElementById('demo-gyro-back-btn');
 
-  // Playing view references
+  // Portrait playing containers (Swipe Arena vs In-Game D-Pad)
   const swipeArena = document.getElementById('swipe-arena');
   const swipeCanvas = document.getElementById('swipe-canvas');
   const arenaGameTitle = document.getElementById('arena-game-title');
@@ -81,22 +99,84 @@
     ArrowRight: document.getElementById('guide-right')
   };
 
+  const ingameDpadArena = document.getElementById('ingame-dpad-arena');
+  const dpadGameTitle = document.getElementById('dpad-game-title');
+  const ingameDpadUpLabel = document.getElementById('ingame-dpad-up-label');
+
+  // Portrait hardware utility & dock buttons
   const btnHwPause = document.getElementById('btn-hw-pause');
   const btnHwMute = document.getElementById('btn-hw-mute');
   const btnHwHome = document.getElementById('btn-hw-home');
   const btnDockStart = document.getElementById('btn-dock-start');
   const btnDockAction = document.getElementById('btn-dock-action');
 
+  // Landscape Gyro Cockpit elements
+  const gyroGameTitle = document.getElementById('gyro-game-title');
+  const btnGyroRecenter = document.getElementById('btn-gyro-recenter');
+  const btnGyroPause = document.getElementById('btn-gyro-pause');
+  const btnGyroMute = document.getElementById('btn-gyro-mute');
+  const btnGyroHome = document.getElementById('btn-gyro-home');
+  const btnGyroStart = document.getElementById('btn-gyro-start');
+  const btnGyroBoost = document.getElementById('btn-gyro-boost');
+  const gyroDialCircle = document.getElementById('gyro-dial-circle');
+  const gyroHorizonRotor = document.getElementById('gyro-horizon-rotor');
+  const gyroDegreeReadout = document.getElementById('gyro-degree-readout');
+  const gyroIndLeft = document.getElementById('gyro-ind-left');
+  const gyroIndRight = document.getElementById('gyro-ind-right');
+  const btnGyroIosPerm = document.getElementById('btn-gyro-ios-perm');
+
   // --------------------------------------------------------------------------
-  // 3. Initialize Transport Layer
+  // 3. Initialize Transport & Gyro Engine
   // --------------------------------------------------------------------------
   let activeConfig = {
+    id: 'subway-surfers',
     title: 'SUBWAY SURFERS',
+    controllerType: 'swipe-4way',
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
-    startTap: { x: 0.50, y: 0.75 }
+    holdMode: false,
+    deadzoneDeg: 5,
+    maxSteerDeg: 28,
+    startTap: { x: 0.50, y: 0.75 },
+    keys: {
+      up: 'ArrowUp',
+      down: 'ArrowDown',
+      left: 'ArrowLeft',
+      right: 'ArrowRight',
+      action: 'Space',
+      boost: 'Space'
+    }
   };
   let isMuted = false;
+
+  const DEMO_PRESETS = {
+    swipe: {
+      id: 'subway-surfers',
+      title: 'Subway Surfers',
+      controllerType: 'swipe-4way',
+      swipeThresholdPx: 28,
+      doubleTapKey: 'Space',
+      startTap: { x: 0.50, y: 0.75 },
+      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }
+    },
+    dpad: {
+      id: 'stickman-hook',
+      title: 'Stickman Hook',
+      controllerType: 'dpad',
+      holdMode: true,
+      startTap: { x: 0.50, y: 0.74 },
+      keys: { up: 'Space', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
+    },
+    gyro: {
+      id: 'tunnel-rush',
+      title: 'Tunnel Rush',
+      controllerType: 'gyro-steer',
+      deadzoneDeg: 5,
+      maxSteerDeg: 28,
+      startTap: { x: 0.50, y: 0.72 },
+      keys: { left: 'ArrowLeft', right: 'ArrowRight', boost: 'Space' }
+    }
+  };
 
   const transport = new window.ControllerTransport({
     onStateChange: (state) => {
@@ -107,6 +187,27 @@
     },
     onPairingStatus: (status) => {
       handlePairingStatus(status);
+    }
+  });
+
+  const gyroEngine = new window.GyroSteeringController({
+    onSendKey: (packet) => {
+      transport.sendInput(packet);
+    },
+    onSteerUpdate: ({ angleDeg, visualAngleDeg, direction }) => {
+      if (gyroHorizonRotor) {
+        gyroHorizonRotor.style.transform = `rotate(${visualAngleDeg}deg)`;
+      }
+      if (gyroDegreeReadout) {
+        const sign = angleDeg >= 0 ? '+' : '';
+        gyroDegreeReadout.textContent = `${sign}${angleDeg}°`;
+      }
+      if (gyroIndLeft) {
+        gyroIndLeft.classList.toggle('is-active', direction === 'LEFT');
+      }
+      if (gyroIndRight) {
+        gyroIndRight.classList.toggle('is-active', direction === 'RIGHT');
+      }
     }
   });
 
@@ -123,13 +224,16 @@
       pairingError.textContent = '';
     }
 
-    const showDemoButtons = Boolean(status.isDemo || transport.isDemoMode);
-    if (demoSwitchLobbyBtn) {
-      demoSwitchLobbyBtn.style.display = showDemoButtons ? 'inline-flex' : 'none';
-    }
-    if (demoSwitchPlayingBtn) {
-      demoSwitchPlayingBtn.style.display = showDemoButtons ? 'inline-flex' : 'none';
-    }
+    const showDemo = Boolean(status.isDemo || transport.isDemoMode);
+    [
+      demoSwitchToSwipeBtn,
+      demoSwitchToDpadBtn,
+      demoSwitchToGyroBtn,
+      demoCycleModeBtn,
+      demoGyroBackBtn
+    ].forEach((btn) => {
+      if (btn) btn.style.display = showDemo ? 'inline-flex' : 'none';
+    });
   }
 
   function updateTelemetryPills({ transportMode, rttMs, roomCode }) {
@@ -164,12 +268,31 @@
         ...activeConfig,
         ...state.game,
         title: (state.game.title || 'SUBWAY SURFERS').toUpperCase(),
+        controllerType: state.game.controllerType || 'swipe-4way',
         swipeThresholdPx: Number(state.game.swipeThresholdPx) || 28,
-        doubleTapKey: state.game.doubleTapKey || 'Space'
+        doubleTapKey: state.game.doubleTapKey || 'Space',
+        holdMode: Boolean(state.game.holdMode),
+        deadzoneDeg: Number(state.game.deadzoneDeg) || 5,
+        maxSteerDeg: Number(state.game.maxSteerDeg) || 28,
+        keys: {
+          up: 'ArrowUp',
+          down: 'ArrowDown',
+          left: 'ArrowLeft',
+          right: 'ArrowRight',
+          action: 'Space',
+          boost: 'Space',
+          ...(state.game.keys || {})
+        }
       };
-      if (arenaGameTitle) {
-        arenaGameTitle.textContent = activeConfig.title;
+
+      if (arenaGameTitle) arenaGameTitle.textContent = activeConfig.title;
+      if (dpadGameTitle) dpadGameTitle.textContent = activeConfig.title;
+      if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
+      if (ingameDpadUpLabel) {
+        ingameDpadUpLabel.textContent =
+          activeConfig.keys.up === 'Space' ? 'JUMP / HOOK' : 'UP';
       }
+      gyroEngine.configure(activeConfig);
     }
 
     if (typeof state.muted === 'boolean') {
@@ -177,27 +300,60 @@
       updateMuteButtonUI();
     }
 
-    if (state.mode === 'playing') {
-      viewLobby.classList.remove('is-active');
-      viewPlaying.classList.add('is-active');
-      resizeSwipeCanvas();
-    } else {
-      viewPlaying.classList.remove('is-active');
+    // Activate the appropriate view layer
+    viewLobby.classList.remove('is-active');
+    viewPlaying.classList.remove('is-active');
+    viewGyro.classList.remove('is-active');
+
+    if (state.mode !== 'playing') {
+      gyroEngine.stop();
+      tryLockOrientation('portrait');
       viewLobby.classList.add('is-active');
+      return;
+    }
+
+    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+
+    if (cType === 'gyro-steer') {
+      tryLockOrientation('landscape');
+      viewGyro.classList.add('is-active');
+      if (window.GyroSteeringController.needsIOSPermission()) {
+        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'flex';
+      } else {
+        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
+      }
+      gyroEngine.start();
+      // In Demo Preview Mode, default the steering wheel to +15° right steer showcase
+      if (transport.isDemoMode && !gyroEngine.hasSensorEvents) {
+        gyroEngine.setManualTilt(15);
+      }
+    } else {
+      gyroEngine.stop();
+      tryLockOrientation('portrait');
+      viewPlaying.classList.add('is-active');
+
+      if (cType === 'dpad') {
+        if (swipeArena) swipeArena.style.display = 'none';
+        if (ingameDpadArena) ingameDpadArena.style.display = 'flex';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY GYRO WHEEL ▶';
+      } else {
+        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
+        if (swipeArena) swipeArena.style.display = 'flex';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
+        resizeSwipeCanvas();
+      }
     }
   }
 
   function updateMuteButtonUI() {
-    if (!btnHwMute) return;
-    if (isMuted) {
-      btnHwMute.classList.add('is-muted');
-    } else {
-      btnHwMute.classList.remove('is-muted');
-    }
+    [btnHwMute, btnGyroMute].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('is-muted', isMuted);
+    });
   }
 
   // --------------------------------------------------------------------------
-  // 4. Pairing Overlay Interaction
+  // 4. Pairing Overlay & Demo Mode Switchers
   // --------------------------------------------------------------------------
   if (roomCodeInput) {
     roomCodeInput.addEventListener('input', () => {
@@ -245,15 +401,36 @@
     });
   }
 
-  if (demoSwitchLobbyBtn) {
-    demoSwitchLobbyBtn.addEventListener('click', () => {
-      pulseHaptic(25);
-      transport.setDemoViewMode('playing');
+  function launchDemoPreset(presetKey) {
+    pulseHaptic(25);
+    const gamePreset = DEMO_PRESETS[presetKey] || DEMO_PRESETS.swipe;
+    transport._applyRemoteState({
+      mode: 'playing',
+      game: gamePreset
     });
   }
 
-  if (demoSwitchPlayingBtn) {
-    demoSwitchPlayingBtn.addEventListener('click', () => {
+  if (demoSwitchToSwipeBtn) {
+    demoSwitchToSwipeBtn.addEventListener('click', () => launchDemoPreset('swipe'));
+  }
+  if (demoSwitchToDpadBtn) {
+    demoSwitchToDpadBtn.addEventListener('click', () => launchDemoPreset('dpad'));
+  }
+  if (demoSwitchToGyroBtn) {
+    demoSwitchToGyroBtn.addEventListener('click', () => launchDemoPreset('gyro'));
+  }
+  if (demoCycleModeBtn) {
+    demoCycleModeBtn.addEventListener('click', () => {
+      const cType = String(activeConfig.controllerType || '').toLowerCase();
+      if (cType === 'swipe-4way') {
+        launchDemoPreset('dpad');
+      } else {
+        launchDemoPreset('gyro');
+      }
+    });
+  }
+  if (demoGyroBackBtn) {
+    demoGyroBackBtn.addEventListener('click', () => {
       pulseHaptic(25);
       transport.setDemoViewMode('lobby');
     });
@@ -262,7 +439,7 @@
   // --------------------------------------------------------------------------
   // 5. View A — Smart TV Navigation Remote (D-Pad + OK / PLAY)
   // --------------------------------------------------------------------------
-  function bindDpadButton(element, navAction) {
+  function bindLobbyDpadButton(element, navAction) {
     if (!element) return;
 
     element.addEventListener('pointerdown', (e) => {
@@ -274,7 +451,7 @@
 
       if (navAction === 'OK' && transport.isDemoMode) {
         setTimeout(() => {
-          transport.setDemoViewMode('playing');
+          launchDemoPreset('swipe');
         }, 140);
       }
     });
@@ -285,16 +462,16 @@
     element.addEventListener('pointerleave', clearPress);
   }
 
-  bindDpadButton(document.getElementById('dpad-up'), 'UP');
-  bindDpadButton(document.getElementById('dpad-down'), 'DOWN');
-  bindDpadButton(document.getElementById('dpad-left'), 'LEFT');
-  bindDpadButton(document.getElementById('dpad-right'), 'RIGHT');
-  bindDpadButton(document.getElementById('dpad-ok'), 'OK');
+  bindLobbyDpadButton(document.getElementById('dpad-up'), 'UP');
+  bindLobbyDpadButton(document.getElementById('dpad-down'), 'DOWN');
+  bindLobbyDpadButton(document.getElementById('dpad-left'), 'LEFT');
+  bindLobbyDpadButton(document.getElementById('dpad-right'), 'RIGHT');
+  bindLobbyDpadButton(document.getElementById('dpad-ok'), 'OK');
 
   // --------------------------------------------------------------------------
-  // 6. View B — Playing State: Top Utility Strip & Lower Action Dock
+  // 6. Shared Hardware Utility Strip & Hold-Safe Buttons (Portrait & Gyro)
   // --------------------------------------------------------------------------
-  function bindPressButton(element, onFire) {
+  function bindCommandButton(element, onFire) {
     if (!element) return;
     element.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -309,38 +486,173 @@
     element.addEventListener('pointerleave', clear);
   }
 
-  bindPressButton(btnHwPause, () => {
+  function handlePauseCommand() {
+    transport.sendInput({ type: 'releaseAll' });
     transport.sendInput({ type: 'command', action: 'PAUSE' });
-  });
+  }
 
-  bindPressButton(btnHwMute, () => {
+  function handleMuteCommand() {
     isMuted = !isMuted;
     updateMuteButtonUI();
     transport.sendInput({ type: 'command', action: 'MUTE', muted: isMuted });
-  });
+  }
 
-  bindPressButton(btnHwHome, () => {
+  function handleHomeCommand() {
+    transport.sendInput({ type: 'releaseAll' });
     transport.sendInput({ type: 'command', action: 'HOME' });
     if (transport.isDemoMode) {
       transport.setDemoViewMode('lobby');
     } else {
       syncUIWithState({ mode: 'lobby' });
     }
-  });
+  }
 
-  bindPressButton(btnDockStart, () => {
+  function handleStartTapCommand() {
     transport.sendInput({
       type: 'startTap',
       startTap: activeConfig.startTap || { x: 0.50, y: 0.75 }
     });
-  });
+  }
 
-  bindPressButton(btnDockAction, () => {
-    transport.sendInput({ type: 'key', key: 'Space' });
-  });
+  bindCommandButton(btnHwPause, handlePauseCommand);
+  bindCommandButton(btnGyroPause, handlePauseCommand);
+
+  bindCommandButton(btnHwMute, handleMuteCommand);
+  bindCommandButton(btnGyroMute, handleMuteCommand);
+
+  bindCommandButton(btnHwHome, handleHomeCommand);
+  bindCommandButton(btnGyroHome, handleHomeCommand);
+
+  bindCommandButton(btnDockStart, handleStartTapCommand);
+  bindCommandButton(btnGyroStart, handleStartTapCommand);
+
+  /**
+   * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/leave
+   * when holdMode is true (or discrete key when holdMode is false).
+   */
+  function bindHoldableKeyButton(element, resolveKeyFn, forceHoldMode = null) {
+    if (!element) return;
+    let isHolding = false;
+    let activeKey = null;
+
+    element.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      requestScreenWakeLock();
+      element.classList.add('is-pressed');
+      pulseHaptic(25);
+
+      const targetKey = resolveKeyFn();
+      const useHold = forceHoldMode !== null ? forceHoldMode : Boolean(activeConfig.holdMode);
+
+      if (useHold) {
+        isHolding = true;
+        activeKey = targetKey;
+        transport.sendInput({ type: 'keyDown', key: targetKey });
+      } else {
+        transport.sendInput({ type: 'key', key: targetKey });
+      }
+    });
+
+    const releaseKey = () => {
+      element.classList.remove('is-pressed');
+      if (isHolding && activeKey) {
+        transport.sendInput({ type: 'keyUp', key: activeKey });
+      }
+      isHolding = false;
+      activeKey = null;
+    };
+
+    element.addEventListener('pointerup', releaseKey);
+    element.addEventListener('pointercancel', releaseKey);
+    element.addEventListener('pointerleave', releaseKey);
+  }
+
+  // Action / B and Boost / B support continuous hold (keyDown -> keyUp)
+  bindHoldableKeyButton(
+    btnDockAction,
+    () => (activeConfig.keys && activeConfig.keys.action) || 'Space',
+    true
+  );
+  bindHoldableKeyButton(
+    btnGyroBoost,
+    () => (activeConfig.keys && activeConfig.keys.boost) || 'Space',
+    true
+  );
+
+  // In-Game 4-Way Arcade D-Pad buttons (respects activeConfig.holdMode)
+  bindHoldableKeyButton(
+    document.getElementById('ingame-dpad-up'),
+    () => (activeConfig.keys && activeConfig.keys.up) || 'ArrowUp'
+  );
+  bindHoldableKeyButton(
+    document.getElementById('ingame-dpad-down'),
+    () => (activeConfig.keys && activeConfig.keys.down) || 'ArrowDown'
+  );
+  bindHoldableKeyButton(
+    document.getElementById('ingame-dpad-left'),
+    () => (activeConfig.keys && activeConfig.keys.left) || 'ArrowLeft'
+  );
+  bindHoldableKeyButton(
+    document.getElementById('ingame-dpad-right'),
+    () => (activeConfig.keys && activeConfig.keys.right) || 'ArrowRight'
+  );
 
   // --------------------------------------------------------------------------
-  // 7. View B — Upper 72% Swipe Arena (28px Instant Swipe + Double-Tap Space + Cyan Trail)
+  // 7. View B3 — Landscape Gyro Cockpit Controls (RECENTER, iOS Permission, Dial Drag)
+  // --------------------------------------------------------------------------
+  if (btnGyroRecenter) {
+    btnGyroRecenter.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pulseHaptic(25);
+      gyroEngine.recenter();
+    });
+  }
+
+  if (btnGyroIosPerm) {
+    btnGyroIosPerm.addEventListener('click', async () => {
+      pulseHaptic(25);
+      const granted = await gyroEngine.requestPermission();
+      if (granted) {
+        btnGyroIosPerm.style.display = 'none';
+        gyroEngine.start();
+      }
+    });
+  }
+
+  // Interactive drag on the 156px attitude dial for desktop preview testing
+  if (gyroDialCircle) {
+    let dialPointerId = null;
+    let dialStartX = 0;
+
+    gyroDialCircle.addEventListener('pointerdown', (e) => {
+      if (e.target === btnGyroIosPerm) return;
+      e.preventDefault();
+      try {
+        gyroDialCircle.setPointerCapture(e.pointerId);
+      } catch (_e) {}
+      dialPointerId = e.pointerId;
+      dialStartX = e.clientX;
+    });
+
+    gyroDialCircle.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dialPointerId) return;
+      const dx = e.clientX - dialStartX;
+      const simulatedDeg = Math.max(-28, Math.min(28, Math.round(dx * 0.45)));
+      gyroEngine.setManualTilt(simulatedDeg);
+    });
+
+    const endDialDrag = (e) => {
+      if (e.pointerId !== dialPointerId) return;
+      dialPointerId = null;
+      gyroEngine.setManualTilt(0);
+    };
+
+    gyroDialCircle.addEventListener('pointerup', endDialDrag);
+    gyroDialCircle.addEventListener('pointercancel', endDialDrag);
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. View B1 — Upper 72% Swipe Arena (28px Instant Swipe + Double-Tap Space + Cyan Trail)
   // --------------------------------------------------------------------------
   const ctx = swipeCanvas ? swipeCanvas.getContext('2d') : null;
   let canvasWidth = 0;

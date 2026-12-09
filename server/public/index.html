@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Poki to Pro — Stage 1 Signaling Server &amp; Catalog</title>
+    <title>Poki to Pro — Signaling Relay &amp; 8-Game Smart TV Console Catalog</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
@@ -27,17 +27,17 @@
         background-image: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.12), transparent 60%);
         color: #FAFAFA;
         font-family: 'Inter', system-ui, sans-serif;
-        padding: 40px 24px;
+        padding: 36px 24px;
       }
       .container {
-        max-width: 880px;
+        max-width: 980px;
         margin: 0 auto;
       }
       .header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 28px;
+        margin-bottom: 26px;
         flex-wrap: wrap;
         gap: 16px;
       }
@@ -53,52 +53,29 @@
       }
       .pill {
         padding: 6px 12px;
-        border-radius: 6px;
-        background: rgba(0, 229, 255, 0.12);
-        border: 1px solid rgba(0, 229, 255, 0.4);
+        border-radius: 999px;
+        background: rgba(0, 229, 255, 0.1);
+        border: 1px solid rgba(0, 229, 255, 0.45);
         color: var(--cyan);
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 700;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         box-shadow: 0 0 16px rgba(0, 229, 255, 0.2);
       }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 18px;
-        margin-bottom: 24px;
-      }
-      .card {
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 22px;
-      }
-      .card h2 {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 16px;
-        color: #E4E4E7;
-        margin-bottom: 12px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
       .links {
         display: flex;
-        gap: 12px;
-        margin-top: 14px;
+        gap: 10px;
       }
       a.btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 10px 16px;
-        border-radius: 8px;
+        border-radius: 10px;
         font-size: 13px;
         font-weight: 600;
         text-decoration: none;
-        transition: all 0.15s ease;
       }
       a.btn-cyan {
         background: var(--cyan);
@@ -110,16 +87,23 @@
         color: #FAFAFA;
         border: 1px solid var(--border);
       }
-      pre {
-        background: #050507;
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 16px;
+        margin-bottom: 22px;
+      }
+      .card {
+        background: var(--card);
         border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 16px;
-        font-size: 13px;
-        line-height: 1.55;
-        color: var(--cyan);
-        overflow-x: auto;
-        font-variant-numeric: tabular-nums;
+        border-radius: 16px;
+        padding: 20px;
+      }
+      .card h2 {
+        font-family: 'Space Grotesk', sans-serif;
+        font-size: 15px;
+        color: #E4E4E7;
+        margin-bottom: 12px;
       }
       .stat {
         font-size: 13px;
@@ -132,6 +116,71 @@
       .stat strong {
         color: #10B981;
       }
+      .games-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-top: 12px;
+      }
+      @media (max-width: 760px) {
+        .games-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .game-tile {
+        position: relative;
+        aspect-ratio: 16 / 10;
+        border-radius: 12px;
+        background: #1A1A22;
+        border: 1px solid var(--border);
+        overflow: hidden;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .game-tile:first-child {
+        border: 2px solid var(--cyan);
+        box-shadow: 0 0 20px rgba(0, 229, 255, 0.3);
+      }
+      .game-tile img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        opacity: 0.72;
+      }
+      .game-tile-scrim {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, transparent 20%, rgba(9, 9, 11, 0.92) 100%);
+      }
+      .game-tile-footer {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .game-tile-title {
+        font-family: 'Space Grotesk', sans-serif;
+        font-size: 13px;
+        font-weight: 700;
+        color: #FFF;
+      }
+      .game-tile-badge {
+        padding: 3px 7px;
+        border-radius: 5px;
+        background: rgba(9, 9, 11, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--cyan);
+        text-transform: uppercase;
+      }
     </style>
   </head>
   <body>
@@ -139,61 +188,73 @@
       <div class="header">
         <div class="brand">
           <h1>POKI TO PRO</h1>
-          <span class="pill">STAGE 1 • RELAY &amp; CATALOG</span>
+          <span class="pill">CONSOLE MODE • V1 COMPLETE</span>
         </div>
         <div class="links">
-          <a class="btn btn-cyan" href="/games.json" target="_blank">View /games.json</a>
-          <a class="btn btn-ghost" href="/controller">Open /controller</a>
+          <a class="btn btn-cyan" href="/controller">Open Mobile Controller</a>
+          <a class="btn btn-ghost" href="/games.json" target="_blank">/games.json</a>
+          <a class="btn btn-ghost" href="/api/network-info" target="_blank">/api/network-info</a>
         </div>
       </div>
 
       <div class="grid">
         <div class="card">
-          <h2>Socket.IO Multi-Room Relay</h2>
-          <div class="stat"><span>Server Status</span><strong id="srv-status">ONLINE</strong></div>
-          <div class="stat"><span>Generated Room Code</span><strong id="room-code" style="color: #00E5FF">----</strong></div>
-          <div class="stat"><span>Relay Ping RTT</span><strong id="ping-rtt">-- ms</strong></div>
+          <h2>Socket.IO &amp; Smart Wi-Fi Discovery</h2>
+          <div class="stat"><span>Signaling Relay</span><strong id="srv-status">ONLINE</strong></div>
+          <div class="stat"><span>Active Test Room</span><strong id="room-code" style="color: #00E5FF">----</strong></div>
+          <div class="stat"><span>Local Wi-Fi QR Host</span><strong id="lan-ip" style="color: #FAFAFA">Detecting...</strong></div>
         </div>
         <div class="card">
-          <h2>V1 Test Scope Catalog</h2>
-          <div class="stat"><span>Active Game</span><strong style="color: #FAFAFA">Subway Surfers</strong></div>
-          <div class="stat"><span>Controller Profile</span><strong style="color: #7C3AED">swipe-4way (28px)</strong></div>
-          <div class="stat"><span>Start Tap Calibration</span><strong style="color: #00E5FF">x: 0.50, y: 0.75</strong></div>
+          <h2>Multi-Controller Profiles</h2>
+          <div class="stat"><span>Swipe-4Way (Portrait)</span><strong style="color: #00E5FF">Subway Surfers, Temple Run 2, Tomb</strong></div>
+          <div class="stat"><span>Gyro Wheel (844×390 Landscape)</span><strong style="color: #10B981">Tunnel Rush (±28° Steer)</strong></div>
+          <div class="stat"><span>Arcade D-Pad (Hold &amp; Tap)</span><strong style="color: #7C3AED">Crossy, Stickman, Jetpack, GeoDash</strong></div>
         </div>
       </div>
 
       <div class="card">
-        <h2>Live GET /games.json Payload</h2>
-        <pre id="games-output">Loading /games.json...</pre>
+        <h2>8-Game Curated Couch Catalog (GET /games.json)</h2>
+        <div class="games-grid" id="games-grid"></div>
       </div>
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
+      fetch('/api/network-info')
+        .then((r) => r.json())
+        .then((info) => {
+          document.getElementById('lan-ip').textContent = info.lanIp + ':' + info.port;
+        })
+        .catch(() => {});
+
       fetch('/games.json')
         .then((r) => r.json())
-        .then((data) => {
-          document.getElementById('games-output').textContent = JSON.stringify(data, null, 2);
-        })
-        .catch((err) => {
-          document.getElementById('games-output').textContent = 'Error loading /games.json: ' + err.message;
+        .then((games) => {
+          const grid = document.getElementById('games-grid');
+          grid.innerHTML = games
+            .map((g) => {
+              const badge = g.controllerType === 'swipe-4way' ? 'SWIPE' : g.controllerType === 'gyro-steer' ? 'GYRO' : 'D-PAD';
+              return `
+                <div class="game-tile">
+                  <img src="${g.thumbnail}" alt="${g.title}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+                  <div class="game-tile-scrim"></div>
+                  <div class="game-tile-footer">
+                    <span class="game-tile-title">${g.title}</span>
+                    <span class="game-tile-badge">${badge}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
         });
 
       const socket = io();
       socket.on('connect', () => {
         socket.emit('host:create-room', {}, (res) => {
           if (res && res.roomCode) {
-            document.getElementById('room-code').textContent = res.roomCode;
+            document.getElementById('room-code').textContent = 'ROOM: ' + res.roomCode;
           }
         });
-        const t0 = performance.now();
-        socket.emit('relay:ping', { t0 });
-      });
-      socket.on('relay:pong', (payload) => {
-        if (payload && payload.t0) {
-          const rtt = Math.max(1, Math.round(performance.now() - payload.t0));
-          document.getElementById('ping-rtt').textContent = rtt + ' ms';
-        }
       });
     </script>
   </body>

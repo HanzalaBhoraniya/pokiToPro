@@ -178,9 +178,22 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
+function sendReleaseAllToLockedTab(tabId = lockedTabId) {
+  if (tabId === null) return;
+  chrome.tabs
+    .sendMessage(tabId, {
+      type: 'INJECT_GAME_INPUT',
+      packet: { type: 'releaseAll', ts: Date.now() }
+    })
+    .catch(() => {});
+}
+
 // Detect navigation between Poki Lobby and Playing stage on the locked tab
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (tabId !== lockedTabId) return;
+  if (changeInfo.status === 'loading') {
+    sendReleaseAllToLockedTab(tabId);
+  }
   if (changeInfo.url || changeInfo.status === 'complete') {
     const currentUrl = changeInfo.url || tab.url || '';
     if (!isPokiUrl(currentUrl)) return;
@@ -368,6 +381,7 @@ async function handleControllerInputPacket(packet) {
     }
 
     if (action === 'HOME') {
+      sendReleaseAllToLockedTab(lockedTabId);
       hostSessionState.mode = 'lobby';
       updateOffscreenState({ mode: 'lobby' });
       chrome.tabs.update(lockedTabId, { url: 'https://poki.com/' }).catch(() => {});
@@ -375,9 +389,10 @@ async function handleControllerInputPacket(packet) {
     }
 
     if (action === 'PAUSE') {
+      sendReleaseAllToLockedTab(lockedTabId);
       chrome.tabs.sendMessage(lockedTabId, {
         type: 'INJECT_GAME_INPUT',
-        packet: { type: 'key', key: 'Escape' }
+        packet: { type: 'key', key: 'Escape', ts: Date.now() }
       }).catch(() => {});
       return;
     }
@@ -392,8 +407,14 @@ async function handleControllerInputPacket(packet) {
     return;
   }
 
-  // 3. In-Game Swipe Keys & Calibrated startTap Clicks
-  if (packet.type === 'key' || packet.type === 'startTap') {
+  // 3. In-Game Swipe Keys, Continuous Hold Keys (keyDown / keyUp / releaseAll) & Calibrated startTap Clicks
+  if (
+    packet.type === 'key' ||
+    packet.type === 'keyDown' ||
+    packet.type === 'keyUp' ||
+    packet.type === 'releaseAll' ||
+    packet.type === 'startTap'
+  ) {
     const enrichedPacket = {
       ...packet,
       startTap: packet.startTap || hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }

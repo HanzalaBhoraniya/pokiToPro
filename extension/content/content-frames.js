@@ -2,7 +2,8 @@
  * Poki to Pro — Cross-Origin Game Canvas Input Injector (content-frames.js)
  * Injected with "all_frames": true across poki.com and *.poki-cdn.com iframes.
  * - Locates and focuses the largest visible <canvas> element
- * - Dispatches realistic KeyboardEvent (keydown -> 45ms -> keyup) with key, code, keyCode, which
+ * - Supports discrete 45ms key pulses (type: 'key'), continuous hold-key injection
+ *   (type: 'keyDown' / 'keyUp' tracked in heldKeys Set), and instant cleanup (type: 'releaseAll')
  * - Dispatches normalized PointerEvent & MouseEvent tap sequences at startTap: { x: 0.50, y: 0.75 }
  */
 (function () {
@@ -17,6 +18,8 @@
     Enter: { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }
   };
 
+  // Track currently held keys so we avoid duplicate keydown spam and can releaseAll cleanly
+  const heldKeys = new Set();
   let lastProcessedTimestamp = 0;
 
   /**
@@ -51,11 +54,7 @@
     } catch (_e) {}
   }
 
-  /**
-   * Dispatches keydown followed 45ms later by keyup with full legacy keyCode/which properties
-   * defined via Object.defineProperty so HTML5/WebGL engines (Unity, Pixi, Phaser, Poki SDK) register it.
-   */
-  function dispatchSyntheticKey(rawKey) {
+  function fireKeyEventOnTargets(eventType, rawKey) {
     const descriptor = KEY_MAP[rawKey] || {
       key: rawKey,
       code: rawKey,
@@ -64,37 +63,77 @@
     };
 
     const canvas = getPrimaryGameCanvas();
-    if (canvas) {
+    if (canvas && eventType === 'keydown') {
       focusGameCanvas(canvas);
     }
 
     const targets = [canvas, document, window].filter(Boolean);
 
-    function fireKeyEvent(eventType) {
-      for (const target of targets) {
-        try {
-          const ev = new KeyboardEvent(eventType, {
-            key: descriptor.key,
-            code: descriptor.code,
-            keyCode: descriptor.keyCode,
-            which: descriptor.which,
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-            view: window
-          });
-          Object.defineProperty(ev, 'keyCode', { get: () => descriptor.keyCode });
-          Object.defineProperty(ev, 'which', { get: () => descriptor.which });
-          target.dispatchEvent(ev);
-        } catch (_e) {}
-      }
+    for (const target of targets) {
+      try {
+        const ev = new KeyboardEvent(eventType, {
+          key: descriptor.key,
+          code: descriptor.code,
+          keyCode: descriptor.keyCode,
+          which: descriptor.which,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: window
+        });
+        Object.defineProperty(ev, 'keyCode', { get: () => descriptor.keyCode });
+        Object.defineProperty(ev, 'which', { get: () => descriptor.which });
+        target.dispatchEvent(ev);
+      } catch (_e) {}
     }
+  }
 
-    fireKeyEvent('keydown');
+  /**
+   * 1. Discrete 45ms pulse (keydown -> 45ms -> keyup)
+   */
+  function dispatchSyntheticKeyPulse(rawKey) {
+    fireKeyEventOnTargets('keydown', rawKey);
     setTimeout(() => {
-      fireKeyEvent('keyup');
+      fireKeyEventOnTargets('keyup', rawKey);
     }, 45);
   }
+
+  /**
+   * 2. Continuous Hold Key Down (avoids duplicate keydown spam if already held)
+   */
+  function dispatchKeyDownHold(rawKey) {
+    if (!rawKey || heldKeys.has(rawKey)) return;
+    heldKeys.add(rawKey);
+    fireKeyEventOnTargets('keydown', rawKey);
+  }
+
+  /**
+   * 3. Continuous Hold Key Up
+   */
+  function dispatchKeyUpHold(rawKey) {
+    if (!rawKey) return;
+    heldKeys.delete(rawKey);
+    fireKeyEventOnTargets('keyup', rawKey);
+  }
+
+  /**
+   * 4. Release All Currently Held Keys
+   */
+  function releaseAllHeldKeys() {
+    if (heldKeys.size === 0) return;
+    for (const k of Array.from(heldKeys)) {
+      fireKeyEventOnTargets('keyup', k);
+    }
+    heldKeys.clear();
+  }
+
+  // Automatically release any held keys if frame loses visibility or unloads
+  window.addEventListener('pagehide', releaseAllHeldKeys);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      releaseAllHeldKeys();
+    }
+  });
 
   /**
    * Dispatches a calibrated PointerEvent + MouseEvent click sequence on the primary <canvas>
@@ -181,7 +220,13 @@
     });
 
     if (packet.type === 'key' && packet.key) {
-      dispatchSyntheticKey(packet.key);
+      dispatchSyntheticKeyPulse(packet.key);
+    } else if (packet.type === 'keyDown' && packet.key) {
+      dispatchKeyDownHold(packet.key);
+    } else if (packet.type === 'keyUp' && packet.key) {
+      dispatchKeyUpHold(packet.key);
+    } else if (packet.type === 'releaseAll') {
+      releaseAllHeldKeys();
     } else if (packet.type === 'startTap') {
       dispatchCalibratedStartTap(packet.startTap || { x: 0.50, y: 0.75 });
     }

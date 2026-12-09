@@ -244,6 +244,33 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root) {
   z-index: 3;
 }
 
+.p2p-card-fallback {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 80% 20%,
+    rgba(0, 229, 255, 0.25) 0%,
+    rgba(124, 58, 237, 0.28) 45%,
+    #131318 92%
+  );
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+}
+
+.p2p-card-fallback-title {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #00E5FF;
+  text-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
+  margin-bottom: 14px;
+}
+
 .p2p-card-art {
   position: absolute;
   inset: 0;
@@ -251,11 +278,13 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root) {
   height: 100%;
   object-fit: cover;
   display: block;
+  z-index: 1;
 }
 
 .p2p-card-scrim {
   position: absolute;
   inset: 0;
+  z-index: 2;
   background: linear-gradient(
     180deg,
     rgba(9, 9, 11, 0.05) 0%,

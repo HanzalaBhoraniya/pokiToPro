@@ -19,5 +19,151 @@
     },
     "category": "Endless Runner",
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/81a05226-4d7c-41a6-a7c5-086104741289.png"
+  },
+  {
+    "id": "tunnel-rush",
+    "slug": "tunnel-rush",
+    "title": "Tunnel Rush",
+    "url": "https://poki.com/en/g/tunnel-rush",
+    "controllerType": "gyro-steer",
+    "deadzoneDeg": 5,
+    "maxSteerDeg": 28,
+    "startTap": {
+      "x": 0.50,
+      "y": 0.72
+    },
+    "keys": {
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "boost": "Space"
+    },
+    "category": "3D Reflex Racer",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/cac2d1f4-8e65-4309-a6d8-e60d814f6644.png"
+  },
+  {
+    "id": "temple-run-2",
+    "slug": "temple-run-2",
+    "title": "Temple Run 2",
+    "url": "https://poki.com/en/g/temple-run-2",
+    "controllerType": "swipe-4way",
+    "swipeThresholdPx": 28,
+    "doubleTapKey": "Space",
+    "startTap": {
+      "x": 0.50,
+      "y": 0.80
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight"
+    },
+    "category": "Endless Runner",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/b5c8b617f65be7cc4d56dd3657590ae7.png"
+  },
+  {
+    "id": "crossy-road",
+    "slug": "crossy-road",
+    "title": "Crossy Road",
+    "url": "https://poki.com/en/g/crossy-road",
+    "controllerType": "dpad",
+    "holdMode": false,
+    "startTap": {
+      "x": 0.50,
+      "y": 0.78
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "action": "Space"
+    },
+    "category": "Arcade Hopper",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/76fc1b000203faf71b77a75b10022142.png"
+  },
+  {
+    "id": "tomb-of-the-mask",
+    "slug": "tomb-of-the-mask",
+    "title": "Tomb of the Mask",
+    "url": "https://poki.com/en/g/tomb-of-the-mask",
+    "controllerType": "swipe-4way",
+    "swipeThresholdPx": 24,
+    "doubleTapKey": "Space",
+    "startTap": {
+      "x": 0.50,
+      "y": 0.75
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight"
+    },
+    "category": "Retro Labyrinth",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/e4653f2f-9464-4899-9431-24417173b3a0.png"
+  },
+  {
+    "id": "stickman-hook",
+    "slug": "stickman-hook",
+    "title": "Stickman Hook",
+    "url": "https://poki.com/en/g/stickman-hook",
+    "controllerType": "dpad",
+    "holdMode": true,
+    "startTap": {
+      "x": 0.50,
+      "y": 0.74
+    },
+    "keys": {
+      "up": "Space",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "action": "Space"
+    },
+    "category": "Physics Action",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/99e090d154caf30f3625df7e456d5984.png"
+  },
+  {
+    "id": "jetpack-joyride",
+    "slug": "jetpack-joyride",
+    "title": "Jetpack Joyride",
+    "url": "https://poki.com/en/g/jetpack-joyride",
+    "controllerType": "dpad",
+    "holdMode": true,
+    "startTap": {
+      "x": 0.50,
+      "y": 0.76
+    },
+    "keys": {
+      "up": "Space",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "action": "Space"
+    },
+    "category": "Arcade Action",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/d2b5da31e11a0836062371981e062103.png"
+  },
+  {
+    "id": "geometry-dash",
+    "slug": "geometry-dash",
+    "title": "Geometry Dash",
+    "url": "https://poki.com/en/g/geometry-dash",
+    "controllerType": "dpad",
+    "holdMode": true,
+    "startTap": {
+      "x": 0.50,
+      "y": 0.65
+    },
+    "keys": {
+      "up": "Space",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "action": "Space"
+    },
+    "category": "Rhythm Platformer",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/133b419b-28a4-4a53-b044-f1c8f92e418f.png"
   }
 ]

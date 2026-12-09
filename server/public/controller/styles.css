@@ -101,7 +101,7 @@ body {
 .strip-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 /* Telemetry Ping Pill */
@@ -109,8 +109,8 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 999px;
   font-family: var(--font-sans);
   font-size: 12px;
@@ -144,8 +144,8 @@ body {
 .room-badge {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 14px;
+  height: 30px;
+  padding: 0 12px;
   border-radius: 999px;
   background: var(--surface-carbon);
   border: 1px solid var(--border-glass);
@@ -166,8 +166,8 @@ body {
 
 /* Circular Hardware Utility Buttons (Pause, Mute) + Crimson HOME Pill */
 .hw-icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: var(--surface-carbon);
   border: 1px solid var(--border-glass);
@@ -192,8 +192,8 @@ body {
 }
 
 .hw-btn-home {
-  height: 36px;
-  padding: 0 15px;
+  height: 34px;
+  padding: 0 14px;
   border-radius: 999px;
   background: rgba(239, 68, 68, 0.08);
   border: 1.5px solid var(--danger-crimson);
@@ -214,8 +214,8 @@ body {
 }
 
 .demo-switch-btn {
-  height: 30px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 999px;
   background: rgba(124, 58, 237, 0.16);
   border: 1px solid rgba(124, 58, 237, 0.45);
@@ -226,6 +226,12 @@ body {
   letter-spacing: 0.05em;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.demo-switch-btn.demo-switch-cyan {
+  background: rgba(0, 229, 255, 0.12);
+  border-color: rgba(0, 229, 255, 0.5);
+  color: var(--accent-cyan);
 }
 
 /* --------------------------------------------------------------------------
@@ -244,7 +250,6 @@ body {
   height: 12px;
 }
 
-/* 280px Circular Carbon Glass D-Pad */
 .dpad-shell {
   position: relative;
   width: 280px;
@@ -271,7 +276,6 @@ body {
   pointer-events: none;
 }
 
-/* Directional Pad Chevron Buttons */
 .dpad-dir {
   position: absolute;
   display: flex;
@@ -323,7 +327,6 @@ body {
   transform: scale(1.28);
 }
 
-/* Centered 104px Solid Electric Cyan OK / PLAY Button */
 .dpad-ok {
   position: relative;
   z-index: 5;
@@ -366,12 +369,8 @@ body {
   letter-spacing: 0.01em;
 }
 
-.last-input-readout strong {
-  color: var(--accent-cyan);
-}
-
 /* --------------------------------------------------------------------------
-   VIEW B — ADAPTIVE SWIPE-4WAY CONTROLLER (mode === 'playing')
+   VIEW B1 & B2 — PORTRAIT PLAYING STAGE (swipe-4way & dpad)
    -------------------------------------------------------------------------- */
 .playing-stage {
   flex: 1;
@@ -383,7 +382,8 @@ body {
 }
 
 /* Upper 72% — Swipe Arena */
-.swipe-arena {
+.swipe-arena,
+.ingame-dpad-arena {
   position: relative;
   flex: 0 0 calc(72% - 7px);
   height: calc(72% - 7px);
@@ -403,7 +403,6 @@ body {
   box-shadow:
     inset 0 0 40px rgba(0, 0, 0, 0.5),
     0 14px 36px rgba(0, 0, 0, 0.55);
-  transition: border-color 140ms ease;
 }
 
 .swipe-arena.is-touching {
@@ -419,45 +418,24 @@ body {
   z-index: 4;
 }
 
-/* Edge Cardinal Chevrons inside Swipe Arena */
 .edge-chevron {
   position: absolute;
   color: rgba(255, 255, 255, 0.22);
   pointer-events: none;
   z-index: 2;
-  transition: color 120ms ease, filter 120ms ease, transform 120ms ease;
+  transition: color 120ms ease, filter 120ms ease;
 }
 
-.edge-chevron.up {
-  top: 22px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.edge-chevron.down {
-  bottom: 46px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.edge-chevron.left {
-  left: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.edge-chevron.right {
-  right: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-}
+.edge-chevron.up { top: 22px; left: 50%; transform: translateX(-50%); }
+.edge-chevron.down { bottom: 46px; left: 50%; transform: translateX(-50%); }
+.edge-chevron.left { left: 20px; top: 50%; transform: translateY(-50%); }
+.edge-chevron.right { right: 20px; top: 50%; transform: translateY(-50%); }
 
 .edge-chevron.is-flashed {
   color: var(--accent-cyan);
   filter: drop-shadow(0 0 8px var(--accent-cyan));
 }
 
-/* Center Vector Graphic */
 .arena-vector-graphic {
   position: relative;
   z-index: 2;
@@ -482,6 +460,74 @@ body {
   z-index: 3;
 }
 
+/* Upper 72% Option 2: In-Game Tactile 4-Way Arcade D-Pad */
+.ingame-dpad-grid {
+  width: 256px;
+  height: 256px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.arcade-dpad-btn {
+  border-radius: 16px;
+  background: #1A1A22;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 80ms ease, background 100ms ease, border-color 100ms ease, box-shadow 100ms ease;
+}
+
+.arcade-dpad-btn.up { grid-column: 2; grid-row: 1; }
+.arcade-dpad-btn.left { grid-column: 1; grid-row: 2; }
+.arcade-dpad-pivot {
+  grid-column: 2;
+  grid-row: 2;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  margin: 14px;
+}
+.arcade-dpad-btn.right { grid-column: 3; grid-row: 2; }
+.arcade-dpad-btn.down { grid-column: 2; grid-row: 3; }
+
+.arcade-dpad-btn .dpad-arrow {
+  font-size: 22px;
+  color: var(--accent-cyan);
+}
+
+.arcade-dpad-btn .dpad-sub {
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.arcade-dpad-btn.is-pressed,
+.arcade-dpad-btn:active {
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: #09090B;
+  transform: scale(0.93);
+  box-shadow: 0 0 28px var(--accent-cyan-glow);
+}
+
+.arcade-dpad-btn.is-pressed .dpad-arrow,
+.arcade-dpad-btn.is-pressed .dpad-sub,
+.arcade-dpad-btn:active .dpad-arrow,
+.arcade-dpad-btn:active .dpad-sub {
+  color: #09090B;
+}
+
 /* Lower 28% — Console Action Dock */
 .action-dock {
   flex: 0 0 calc(28% - 7px);
@@ -504,7 +550,6 @@ body {
               background 120ms ease;
 }
 
-/* Left 65%: Solid Cyber Violet (#7C3AED) START / A */
 .dock-btn-start {
   flex: 0 0 calc(65% - 6px);
   width: calc(65% - 6px);
@@ -521,7 +566,6 @@ body {
   box-shadow: 0 0 34px rgba(124, 58, 237, 0.7);
 }
 
-/* Right 35%: Carbon Glass with 2px solid #00E5FF border ACTION / B */
 .dock-btn-action {
   flex: 0 0 calc(35% - 6px);
   width: calc(35% - 6px);
@@ -543,6 +587,293 @@ body {
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.06em;
+}
+
+/* --------------------------------------------------------------------------
+   VIEW B3 — LANDSCAPE GYRO RACING-WHEEL COCKPIT (844x390 Strict 2-Row Layout)
+   -------------------------------------------------------------------------- */
+.gyro-rotate-banner {
+  display: none;
+  width: 100%;
+  padding: 5px 12px;
+  background: rgba(0, 229, 255, 0.12);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.3);
+  color: var(--accent-cyan);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+@media (orientation: portrait) {
+  .gyro-rotate-banner {
+    display: block;
+  }
+}
+
+/* Row 1: 48px Slim Landscape Header */
+.gyro-header {
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
+  width: 100%;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gyro-header-left,
+.gyro-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gyro-header-title {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #E4E4E7;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gyro-header-title strong {
+  color: #FFFFFF;
+}
+
+.gyro-recenter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(0, 229, 255, 0.08);
+  border: 1.5px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.2);
+}
+
+.gyro-recenter-btn:active {
+  background: var(--accent-cyan);
+  color: #09090B;
+}
+
+.gyro-hw-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.gyro-home-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 10px;
+}
+
+/* Row 2: Main 3-Column Horizontal Cockpit (25% | 50% | 25%) */
+.gyro-cockpit {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 14px 14px;
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.gyro-pedal {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  cursor: pointer;
+  transition: transform 90ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.gyro-pedal-start {
+  background: var(--accent-violet);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #FFFFFF;
+  box-shadow: 0 10px 28px rgba(124, 58, 237, 0.35);
+}
+
+.gyro-pedal-start:active,
+.gyro-pedal-start.is-pressed {
+  transform: scale(0.97);
+  background: #8B5CF6;
+  box-shadow: 0 0 34px rgba(124, 58, 237, 0.7);
+}
+
+.gyro-pedal-boost {
+  background: var(--surface-carbon);
+  border: 2px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow: 0 0 22px rgba(0, 229, 255, 0.16);
+}
+
+.gyro-pedal-boost:active,
+.gyro-pedal-boost.is-pressed {
+  transform: scale(0.97);
+  background: var(--accent-cyan);
+  color: #09090B;
+  box-shadow: 0 0 34px var(--accent-cyan-glow);
+}
+
+.gyro-pedal-label {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+/* Center 50% Steering Dial Housing */
+.gyro-dial-housing {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--surface-carbon);
+  border: 1px solid var(--border-glass);
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px;
+  overflow: hidden;
+  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55);
+}
+
+.gyro-flank-indicator {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.28);
+  white-space: nowrap;
+  transition: color 100ms ease, text-shadow 100ms ease, transform 100ms ease;
+}
+
+.gyro-flank-indicator.is-active {
+  color: var(--accent-cyan);
+  text-shadow: 0 0 12px var(--accent-cyan);
+  transform: scale(1.08);
+}
+
+/* 156px Circular Attitude Dial */
+.gyro-dial-circle {
+  position: relative;
+  width: 156px;
+  height: 156px;
+  min-width: 156px;
+  min-height: 156px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 229, 255, 0.12) 0%,
+    #111116 74%
+  );
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.7),
+    0 0 28px rgba(0, 229, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+
+.gyro-dial-crosshair-v,
+.gyro-dial-crosshair-h {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+}
+
+.gyro-dial-crosshair-v {
+  width: 1px;
+  height: 132px;
+}
+
+.gyro-dial-crosshair-h {
+  height: 1px;
+  width: 132px;
+}
+
+.gyro-horizon-rotor {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: transform 60ms linear;
+}
+
+.gyro-horizon-bar {
+  width: 118px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent-cyan);
+  box-shadow:
+    0 0 14px var(--accent-cyan),
+    0 0 26px var(--accent-cyan);
+  position: relative;
+}
+
+.gyro-horizon-bar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #09090B;
+  border: 2.5px solid var(--accent-cyan);
+  transform: translate(-50%, -50%);
+}
+
+.gyro-degree-readout {
+  position: absolute;
+  bottom: 22px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--accent-cyan);
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
+  pointer-events: none;
+}
+
+.gyro-ios-perm-btn {
+  position: absolute;
+  inset: 18px;
+  border-radius: 50%;
+  background: rgba(9, 9, 11, 0.92);
+  border: 1.5px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 10px;
+  text-align: center;
+  cursor: pointer;
+  z-index: 6;
 }
 
 /* --------------------------------------------------------------------------

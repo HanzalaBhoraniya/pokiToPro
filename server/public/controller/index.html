@@ -39,10 +39,26 @@
             <button
               type="button"
               class="demo-switch-btn"
-              id="demo-switch-to-playing"
+              id="demo-switch-to-swipe"
               style="display: none"
             >
-              IN-GAME ▶
+              SWIPE ▶
+            </button>
+            <button
+              type="button"
+              class="demo-switch-btn"
+              id="demo-switch-to-dpad"
+              style="display: none"
+            >
+              D-PAD ▶
+            </button>
+            <button
+              type="button"
+              class="demo-switch-btn demo-switch-cyan"
+              id="demo-switch-to-gyro"
+              style="display: none"
+            >
+              TRY GYRO WHEEL ▶
             </button>
             <div class="room-badge tabular" id="lobby-room-badge" title="Tap to change Room Code">
               ROOM: <span id="lobby-room-code">ABCD</span>
@@ -93,9 +109,9 @@
       </section>
 
       <!-- ===================================================================
-           VIEW B — ADAPTIVE SWIPE-4WAY CONTROLLER (mode === 'playing')
+           VIEW B1 & B2 — PORTRAIT IN-GAME CONTROLLERS (swipe-4way & dpad)
            =================================================================== -->
-      <section class="view-layer" id="view-playing" aria-label="In-Game Swipe-4Way Controller">
+      <section class="view-layer" id="view-playing" aria-label="In-Game Portrait Controller">
         <header class="top-strip">
           <div class="strip-left">
             <div class="ping-pill mode-p2p" id="playing-ping-pill">
@@ -105,10 +121,10 @@
             <button
               type="button"
               class="demo-switch-btn"
-              id="demo-switch-to-lobby"
+              id="demo-cycle-mode-btn"
               style="display: none"
             >
-              ◀ LOBBY
+              TRY GYRO WHEEL ▶
             </button>
           </div>
 
@@ -132,11 +148,10 @@
         </header>
 
         <div class="playing-stage">
-          <!-- Upper 72% — Swipe Arena -->
+          <!-- Upper 72% Option 1: Swipe Arena (controllerType === 'swipe-4way') -->
           <div class="swipe-arena" id="swipe-arena">
             <canvas class="swipe-canvas" id="swipe-canvas"></canvas>
 
-            <!-- Edge Cardinal Chevrons -->
             <span class="edge-chevron up is-flashed" id="guide-up">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
             </span>
@@ -150,7 +165,6 @@
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </span>
 
-            <!-- Center Neon Vector Arrow Indicator -->
             <div class="arena-vector-graphic" id="arena-vector-graphic">
               <svg viewBox="0 0 80 180" width="64" height="148" fill="none">
                 <defs>
@@ -171,6 +185,33 @@
             </div>
           </div>
 
+          <!-- Upper 72% Option 2: In-Game Tactile 4-Way Arcade D-Pad (controllerType === 'dpad') -->
+          <div class="ingame-dpad-arena" id="ingame-dpad-arena" style="display: none">
+            <div class="ingame-dpad-grid" role="group" aria-label="In-Game Arcade D-Pad">
+              <button type="button" class="arcade-dpad-btn up" id="ingame-dpad-up" aria-label="Up">
+                <span class="dpad-arrow">▲</span>
+                <span class="dpad-sub" id="ingame-dpad-up-label">UP</span>
+              </button>
+              <button type="button" class="arcade-dpad-btn left" id="ingame-dpad-left" aria-label="Left">
+                <span class="dpad-arrow">◀</span>
+                <span class="dpad-sub">LEFT</span>
+              </button>
+              <div class="arcade-dpad-pivot"></div>
+              <button type="button" class="arcade-dpad-btn right" id="ingame-dpad-right" aria-label="Right">
+                <span class="dpad-arrow">▶</span>
+                <span class="dpad-sub">RIGHT</span>
+              </button>
+              <button type="button" class="arcade-dpad-btn down" id="ingame-dpad-down" aria-label="Down">
+                <span class="dpad-arrow">▼</span>
+                <span class="dpad-sub">DOWN</span>
+              </button>
+            </div>
+
+            <div class="arena-hud-bottom">
+              ARCADE D-PAD • <span id="dpad-game-title">CROSSY ROAD</span>
+            </div>
+          </div>
+
           <!-- Lower 28% — Console Action Dock -->
           <div class="action-dock">
             <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
@@ -180,6 +221,107 @@
               <span class="dock-btn-main">ACTION / B</span>
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           VIEW B3 — LANDSCAPE GYRO RACING-WHEEL COCKPIT (controllerType === 'gyro-steer')
+           Strict 2-Row 844x390 Layout: 48px Header + 3-Column Horizontal Cockpit
+           =================================================================== -->
+      <section class="view-layer" id="view-gyro" aria-label="Landscape Gyro Steering Wheel">
+        <!-- Non-blocking Portrait Hint Banner when window.innerHeight > window.innerWidth -->
+        <div class="gyro-rotate-banner" id="gyro-rotate-banner">
+          <span>↻ Rotate Phone Horizontally for Wheel Mode (or drag dial to steer)</span>
+        </div>
+
+        <!-- Row 1: 48px Slim Landscape Header -->
+        <header class="gyro-header">
+          <div class="gyro-header-left">
+            <div class="ping-pill mode-p2p" id="gyro-ping-pill">
+              <span class="ping-dot"></span>
+              <span id="gyro-ping-text">P2P • 4ms</span>
+            </div>
+            <span class="gyro-header-title">
+              GYRO WHEEL • <strong id="gyro-game-title">TUNNEL RUSH</strong>
+            </span>
+          </div>
+
+          <div class="gyro-header-right">
+            <button
+              type="button"
+              class="demo-switch-btn"
+              id="demo-gyro-back-btn"
+              style="display: none"
+            >
+              ◀ LOBBY
+            </button>
+            <button type="button" class="gyro-recenter-btn" id="btn-gyro-recenter">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <span>RECENTER</span>
+            </button>
+            <button type="button" class="hw-icon-btn gyro-hw-icon" id="btn-gyro-pause" aria-label="Pause Game">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+              </svg>
+            </button>
+            <button type="button" class="hw-icon-btn gyro-hw-icon" id="btn-gyro-mute" aria-label="Toggle Mute">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+            </button>
+            <button type="button" class="hw-btn-home gyro-home-btn" id="btn-gyro-home">
+              HOME
+            </button>
+          </div>
+        </header>
+
+        <!-- Row 2: Main 3-Column Horizontal Cockpit (25% START / A | 50% Steering Dial | 25% BOOST / B) -->
+        <div class="gyro-cockpit">
+          <!-- Left Thumb Pedal (25% width, full height) -->
+          <button type="button" class="gyro-pedal gyro-pedal-start" id="btn-gyro-start">
+            <span class="gyro-pedal-label">START / A</span>
+          </button>
+
+          <!-- Center Steering Dial Housing (50% width, full height) -->
+          <div class="gyro-dial-housing" id="gyro-dial-housing">
+            <span class="gyro-flank-indicator left" id="gyro-ind-left">◀ LEFT</span>
+
+            <!-- 156px Circular Attitude Dial -->
+            <div class="gyro-dial-circle" id="gyro-dial-circle" title="Tilt phone or drag dial left/right to steer">
+              <div class="gyro-dial-crosshair-v"></div>
+              <div class="gyro-dial-crosshair-h"></div>
+
+              <!-- Rotating Electric Cyan Horizon Bar -->
+              <div class="gyro-horizon-rotor" id="gyro-horizon-rotor">
+                <div class="gyro-horizon-bar"></div>
+              </div>
+
+              <!-- Tabular Degree Readout -->
+              <div class="gyro-degree-readout tabular" id="gyro-degree-readout">+0°</div>
+
+              <!-- One-Tap iOS Motion Sensor Permission Overlay -->
+              <button
+                type="button"
+                class="gyro-ios-perm-btn"
+                id="btn-gyro-ios-perm"
+                style="display: none"
+              >
+                Enable Motion Sensors
+              </button>
+            </div>
+
+            <span class="gyro-flank-indicator right" id="gyro-ind-right">RIGHT ▶</span>
+          </div>
+
+          <!-- Right Thumb Pedal (25% width, full height) -->
+          <button type="button" class="gyro-pedal gyro-pedal-boost" id="btn-gyro-boost">
+            <span class="gyro-pedal-label">BOOST / B</span>
+          </button>
         </div>
       </section>
 
@@ -217,7 +359,7 @@
           <div class="pairing-divider">OR TEST WITHOUT PC</div>
 
           <button type="button" class="btn-demo-mode" id="btn-demo-mode">
-            Demo Preview Mode (Lobby &amp; In-Game)
+            Demo Preview Mode (Lobby, Swipe, D-Pad &amp; Gyro)
           </button>
         </div>
       </aside>
@@ -225,6 +367,7 @@
 
     <script src="/socket.io/socket.io.js"></script>
     <script src="/controller/transport.js"></script>
+    <script src="/controller/gyro.js"></script>
     <script src="/controller/app.js"></script>
   </body>
 </html>

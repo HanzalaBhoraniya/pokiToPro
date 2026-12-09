@@ -3,6 +3,7 @@ import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import cors from 'cors';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -27,6 +28,28 @@ const io = new SocketIOServer(httpServer, {
   pingTimeout: 5000
 });
 
+function detectLocalLanIp() {
+  try {
+    const interfaces = os.networkInterfaces();
+    const candidates = [];
+    for (const name of Object.keys(interfaces)) {
+      for (const iface of interfaces[name] || []) {
+        const isIPv4 = iface.family === 'IPv4' || iface.family === 4;
+        if (isIPv4 && !iface.internal && iface.address) {
+          candidates.push(iface.address);
+        }
+      }
+    }
+    // Prefer standard private Wi-Fi LAN ranges (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
+    const privateLan = candidates.find(
+      (ip) => ip.startsWith('192.168.') || ip.startsWith('10.') || /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)
+    );
+    return privateLan || candidates[0] || 'localhost';
+  } catch (_err) {
+    return 'localhost';
+  }
+}
+
 // Path to master games.json
 const gamesJsonPath = path.join(__dirname, 'data', 'games.json');
 
@@ -44,11 +67,24 @@ app.get('/games.json', (req, res) => {
   }
 });
 
+// GET /api/network-info — Smart Local Wi-Fi QR Discovery
+app.get('/api/network-info', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  const lanIp = detectLocalLanIp();
+  const localControllerBaseUrl = `http://${lanIp}:${PORT}/controller/`;
+  res.json({
+    lanIp,
+    port: PORT,
+    localControllerBaseUrl
+  });
+});
+
 // Health / status endpoint
 app.get('/api/status', (req, res) => {
   res.json({
     status: 'ok',
     service: 'Poki to Pro Signaling & Relay Server',
+    lanIp: detectLocalLanIp(),
     activeRooms: rooms.size,
     uptimeSeconds: Math.floor(process.uptime())
   });
