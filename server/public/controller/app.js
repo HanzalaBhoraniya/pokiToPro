@@ -117,6 +117,7 @@
   const demoSwitchToOneBtn = document.getElementById('demo-switch-to-onebtn');
   const demoSwitchToDpadBtn = document.getElementById('demo-switch-to-dpad');
   const demoSwitchToGyroBtn = document.getElementById('demo-switch-to-gyro');
+  const demoSwitchToRacerBtn = document.getElementById('demo-switch-to-racer');
   const demoCycleModeBtn = document.getElementById('demo-cycle-mode-btn');
   const demoGyroBackBtn = document.getElementById('demo-gyro-back-btn');
 
@@ -173,7 +174,17 @@
   const btnOneBtnStart = document.getElementById('btn-onebtn-start');
   const btnOneBtnStartLabel = document.getElementById('btn-onebtn-start-label');
 
-  // Landscape Steering Cockpit elements (Mode A: Gyro Wheel & Mode B: 2-Arrow Pedals)
+  // Dual-Thumb Jump & Duck Arena & Dock elements (controllerType === 'jump-duck')
+  const jumpDuckArena = document.getElementById('jump-duck-arena');
+  const btnJdDuck = document.getElementById('btn-jd-duck');
+  const btnJdJump = document.getElementById('btn-jd-jump');
+  const jdMenuHint = document.getElementById('jd-menu-hint');
+  const jdGameTitle = document.getElementById('jd-game-title');
+  const jumpDuckDock = document.getElementById('jump-duck-dock');
+  const btnJdStart = document.getElementById('btn-jd-start');
+  const btnJdStartLabel = document.getElementById('btn-jd-start-label');
+
+  // Landscape Steering Cockpit elements (Mode A: Gyro Wheel, Mode B: 2-Arrow Pedals, Mode C: Gyro Racer)
   const gyroHeaderModePrefix = document.getElementById('gyro-header-mode-prefix');
   const gyroGameTitle = document.getElementById('gyro-game-title');
   const btnSteerModeToggle = document.getElementById('btn-steer-mode-toggle');
@@ -195,9 +206,27 @@
   const gyroIndRight = document.getElementById('gyro-ind-right');
   const btnGyroIosPerm = document.getElementById('btn-gyro-ios-perm');
 
+  // Landscape Gyro-Racer Cockpit elements (controllerType === 'gyro-racer')
+  const btnRacerReplay = document.getElementById('btn-racer-replay');
+  const btnRacerCam = document.getElementById('btn-racer-cam');
+  const btnRacerHorn = document.getElementById('btn-racer-horn');
+  const btnRacerBrake = document.getElementById('btn-racer-brake');
+  const btnRacerGas = document.getElementById('btn-racer-gas');
+  const racerDialCircle = document.getElementById('racer-dial-circle');
+  const racerSectorLeft = document.getElementById('racer-sector-left');
+  const racerSectorRight = document.getElementById('racer-sector-right');
+  const racerRefLineDiag1 = document.getElementById('racer-ref-line-diag-1');
+  const racerRefLineDiag2 = document.getElementById('racer-ref-line-diag-2');
+  const racerHorizonRotor = document.getElementById('racer-horizon-rotor');
+  const racerDegreeReadout = document.getElementById('racer-degree-readout');
+  const racerIndLeft = document.getElementById('racer-ind-left');
+  const racerIndRight = document.getElementById('racer-ind-right');
+  const btnRacerIosPerm = document.getElementById('btn-racer-ios-perm');
+
   // Menu Hints
   const gyroMenuHint = document.getElementById('gyro-menu-hint');
   const arrowsMenuHint = document.getElementById('arrows-menu-hint');
+  const racerMenuHint = document.getElementById('racer-menu-hint');
 
   // Context-Aware Controller Settings Modal elements (#ctrl-settings-modal)
   const ctrlSettingsModal = document.getElementById('ctrl-settings-modal');
@@ -214,9 +243,11 @@
   const setDoubleTap = document.getElementById('set-double-tap');
   const setSwipeTrail = document.getElementById('set-swipe-trail');
 
+  const settingsRowSteerMode = document.getElementById('settings-row-steer-mode');
   const setSteerMode = document.getElementById('set-steer-mode');
   const setSteerAngle = document.getElementById('set-steer-angle');
   const valSteerAngle = document.getElementById('val-steer-angle');
+  const steerAngleScaleHints = document.getElementById('steer-angle-scale-hints');
 
   const setRunnerTiltEnabled = document.getElementById('set-runner-tilt-enabled');
   const setRunnerTiltAngle = document.getElementById('set-runner-tilt-angle');
@@ -268,10 +299,10 @@
     } catch (_e) {}
   }
 
-  function clampTriggerAngleDeg(deg) {
+  function clampTriggerAngleDeg(deg, maxLimit = 65) {
     const n = Number(deg);
     if (!Number.isFinite(n)) return 35;
-    return Math.max(10, Math.min(65, Math.round(n)));
+    return Math.max(10, Math.min(maxLimit, Math.round(n)));
   }
 
   function loadSavedTriggerAngle(fallback = 35) {
@@ -319,7 +350,9 @@
       left: 'ArrowLeft',
       right: 'ArrowRight',
       action: 'Space',
-      boost: 'Space'
+      boost: 'Space',
+      horn: 'h',
+      camera: 'c'
     }
   };
   let activeConfig = {
@@ -447,13 +480,44 @@
       menuHint: 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM',
       startTap: { x: 0.50, y: 0.72 },
       keys: { left: 'ArrowLeft', right: 'ArrowRight', boost: 'Space' }
+    },
+    racer: {
+      id: 'mr-racer',
+      title: 'MR RACER - Car Racing',
+      controllerType: 'gyro-racer',
+      deadzoneDeg: 16,
+      maxSteerDeg: 65,
+      menuHint: 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS',
+      startTap: { x: 0.58, y: 0.80 },
+      keys: {
+        up: 'ArrowUp',
+        down: 'ArrowDown',
+        left: 'ArrowLeft',
+        right: 'ArrowRight',
+        horn: 'h',
+        camera: 'c',
+        action: 'Enter'
+      }
+    },
+    dino: {
+      id: 'dinosaur-game',
+      title: 'Dino Game',
+      controllerType: 'jump-duck',
+      leftDockLabel: 'START / RETRY',
+      menuHint: 'LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP',
+      startTap: { x: 0.50, y: 0.55 },
+      keys: {
+        up: 'ArrowUp',
+        down: 'ArrowDown',
+        action: 'Space'
+      }
     }
   };
 
   /**
    * Dynamically updates the SVG diagonal threshold lines and shaded cyan Left/Right
-   * activation wedges inside #gyro-dial-circle (156x156 viewBox, center 78,78, r=74)
-   * whenever triggerAngleDeg (10°–65°) changes.
+   * activation wedges inside both #gyro-dial-circle (156px) and #racer-dial-circle (136px)
+   * (156x156 viewBox, center 78,78, r=74) whenever triggerAngleDeg changes.
    */
   function updateGyroSectorSVG(triggerAngleDeg) {
     const deg = clampTriggerAngleDeg(triggerAngleDeg);
@@ -473,30 +537,29 @@
     const urx = (cx + dx).toFixed(2);
     const ury = (cy - dy).toFixed(2);
 
-    if (gyroSectorLeft) {
-      gyroSectorLeft.setAttribute(
-        'd',
-        `M ${cx} ${cy} L ${cx} ${cy + r} A ${r} ${r} 0 0 1 ${lx} ${ly} Z`
-      );
-    }
-    if (gyroSectorRight) {
-      gyroSectorRight.setAttribute(
-        'd',
-        `M ${cx} ${cy} L ${rx} ${ry} A ${r} ${r} 0 0 1 ${cx} ${cy + r} Z`
-      );
-    }
-    if (gyroRefLineDiag1) {
-      gyroRefLineDiag1.setAttribute('x1', lx);
-      gyroRefLineDiag1.setAttribute('y1', ly);
-      gyroRefLineDiag1.setAttribute('x2', urx);
-      gyroRefLineDiag1.setAttribute('y2', ury);
-    }
-    if (gyroRefLineDiag2) {
-      gyroRefLineDiag2.setAttribute('x1', ulx);
-      gyroRefLineDiag2.setAttribute('y1', uly);
-      gyroRefLineDiag2.setAttribute('x2', rx);
-      gyroRefLineDiag2.setAttribute('y2', ry);
-    }
+    const leftPath = `M ${cx} ${cy} L ${cx} ${cy + r} A ${r} ${r} 0 0 1 ${lx} ${ly} Z`;
+    const rightPath = `M ${cx} ${cy} L ${rx} ${ry} A ${r} ${r} 0 0 1 ${cx} ${cy + r} Z`;
+
+    [gyroSectorLeft, racerSectorLeft].forEach((el) => {
+      if (el) el.setAttribute('d', leftPath);
+    });
+    [gyroSectorRight, racerSectorRight].forEach((el) => {
+      if (el) el.setAttribute('d', rightPath);
+    });
+    [gyroRefLineDiag1, racerRefLineDiag1].forEach((el) => {
+      if (!el) return;
+      el.setAttribute('x1', lx);
+      el.setAttribute('y1', ly);
+      el.setAttribute('x2', urx);
+      el.setAttribute('y2', ury);
+    });
+    [gyroRefLineDiag2, racerRefLineDiag2].forEach((el) => {
+      if (!el) return;
+      el.setAttribute('x1', ulx);
+      el.setAttribute('y1', uly);
+      el.setAttribute('x2', rx);
+      el.setAttribute('y2', ry);
+    });
   }
 
   const transport = new window.ControllerTransport({
@@ -526,27 +589,29 @@
         updateRunnerLaneBar(typeof currentLane === 'number' ? currentLane : 0);
         return;
       }
-      if (gyroHorizonRotor) {
-        gyroHorizonRotor.style.transform = `rotate(${visualAngleDeg}deg)`;
-      }
-      if (gyroDegreeReadout) {
-        const sign = angleDeg >= 0 ? '+' : '';
-        gyroDegreeReadout.textContent = `${sign}${angleDeg}°`;
-      }
+      const sign = angleDeg >= 0 ? '+' : '';
+      const degLabel = `${sign}${angleDeg}°`;
       const isLeft = direction === 'LEFT';
       const isRight = direction === 'RIGHT';
-      if (gyroIndLeft) {
-        gyroIndLeft.classList.toggle('is-active', isLeft);
-      }
-      if (gyroIndRight) {
-        gyroIndRight.classList.toggle('is-active', isRight);
-      }
-      if (gyroSectorLeft) {
-        gyroSectorLeft.classList.toggle('is-active', isLeft);
-      }
-      if (gyroSectorRight) {
-        gyroSectorRight.classList.toggle('is-active', isRight);
-      }
+
+      [gyroHorizonRotor, racerHorizonRotor].forEach((el) => {
+        if (el) el.style.transform = `rotate(${visualAngleDeg}deg)`;
+      });
+      [gyroDegreeReadout, racerDegreeReadout].forEach((el) => {
+        if (el) el.textContent = degLabel;
+      });
+      [gyroIndLeft, racerIndLeft].forEach((el) => {
+        if (el) el.classList.toggle('is-active', isLeft);
+      });
+      [gyroIndRight, racerIndRight].forEach((el) => {
+        if (el) el.classList.toggle('is-active', isRight);
+      });
+      [gyroSectorLeft, racerSectorLeft].forEach((el) => {
+        if (el) el.classList.toggle('is-active', isLeft);
+      });
+      [gyroSectorRight, racerSectorRight].forEach((el) => {
+        if (el) el.classList.toggle('is-active', isRight);
+      });
     }
   });
 
@@ -576,6 +641,7 @@
       viewGyro.setAttribute('data-steer-mode', normalizedMode);
     }
     if (btnSteerModeToggle) {
+      btnSteerModeToggle.style.display = 'inline-flex';
       btnSteerModeToggle.textContent =
         normalizedMode === 'arrows' ? 'MODE: ARROWS' : 'MODE: GYRO';
     }
@@ -605,6 +671,36 @@
     }
   }
 
+  function applyRacerModeUI(isGyroViewActive) {
+    if (viewGyro) {
+      viewGyro.setAttribute('data-steer-mode', 'racer');
+    }
+    if (btnSteerModeToggle) {
+      btnSteerModeToggle.style.display = 'none';
+    }
+    if (gyroHeaderModePrefix) {
+      gyroHeaderModePrefix.textContent = 'GYRO RACER';
+    }
+    if (steerModePicker) {
+      steerModePicker.classList.remove('is-open');
+    }
+
+    if (!isGyroViewActive) {
+      gyroEngine.stop();
+      return;
+    }
+
+    if (window.GyroSteeringController.needsIOSPermission()) {
+      if (btnRacerIosPerm) btnRacerIosPerm.style.display = 'flex';
+    } else {
+      if (btnRacerIosPerm) btnRacerIosPerm.style.display = 'none';
+    }
+    gyroEngine.start();
+    if (transport.isDemoMode && !gyroEngine.hasSensorEvents) {
+      gyroEngine.setManualTilt(Math.min(55, currentTriggerAngleDeg + 12));
+    }
+  }
+
   function handlePairingStatus(status) {
     if (status.roomCode) {
       lobbyRoomCodeEl.textContent = status.roomCode;
@@ -628,6 +724,7 @@
       demoSwitchToOneBtn,
       demoSwitchToDpadBtn,
       demoSwitchToGyroBtn,
+      demoSwitchToRacerBtn,
       demoCycleModeBtn,
       demoGyroBackBtn
     ].forEach((btn) => {
@@ -667,20 +764,24 @@
     if (state.game) {
       const incomingType = String(state.game.controllerType || 'swipe-4way').toLowerCase();
       const defaultMenuHint =
-        incomingType === 'steer-2way' || incomingType === 'gyro-steer'
-          ? 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM'
-          : incomingType === 'tilt-swipe'
-            ? 'TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS'
-            : incomingType === 'one-button'
-              ? 'HOLD TO PLAY • SWIPE FOR MENU ARROWS'
-              : incomingType === 'dpad'
-                ? 'D-PAD TO HOP • TAP PLAY ON MENU'
-                : 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD';
+        incomingType === 'jump-duck'
+          ? 'LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP'
+          : incomingType === 'gyro-racer'
+            ? 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS'
+            : incomingType === 'steer-2way' || incomingType === 'gyro-steer'
+              ? 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM'
+              : incomingType === 'tilt-swipe'
+                ? 'TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS'
+                : incomingType === 'one-button'
+                  ? 'HOLD TO PLAY • SWIPE FOR MENU ARROWS'
+                  : incomingType === 'dpad'
+                    ? 'D-PAD TO HOP • TAP PLAY ON MENU'
+                    : 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD';
 
       const gameDefaultTrigger =
         Number(state.game.defaultTriggerAngleDeg) ||
         Number(state.game.deadzoneDeg) ||
-        (incomingType === 'tilt-swipe' ? 14 : 35);
+        (incomingType === 'tilt-swipe' ? 14 : incomingType === 'gyro-racer' ? 16 : 35);
 
       const baseGameConfig = {
         ...BASE_ACTIVE_CONFIG,
@@ -691,7 +792,7 @@
         promptModeOnLaunch:
           state.game.promptModeOnLaunch !== undefined
             ? Boolean(state.game.promptModeOnLaunch)
-            : true,
+            : incomingType !== 'gyro-racer',
         defaultTriggerAngleDeg: gameDefaultTrigger,
         primaryKey: state.game.primaryKey || 'Space',
         primaryLabel: state.game.primaryLabel || 'TAP / HOLD',
@@ -703,7 +804,9 @@
         doubleTapKey: state.game.doubleTapKey || 'Space',
         holdMode: Boolean(state.game.holdMode),
         deadzoneDeg: Number(state.game.deadzoneDeg) || gameDefaultTrigger,
-        maxSteerDeg: Number(state.game.maxSteerDeg) || (incomingType === 'tilt-swipe' ? 45 : 90),
+        maxSteerDeg:
+          Number(state.game.maxSteerDeg) ||
+          (incomingType === 'tilt-swipe' ? 45 : incomingType === 'gyro-racer' ? 65 : 90),
         rightPedalLabel: state.game.rightPedalLabel || 'SELECT / B',
         startTap: {
           ...BASE_ACTIVE_CONFIG.startTap,
@@ -759,6 +862,7 @@
       if (arenaGameTitle) arenaGameTitle.textContent = activeConfig.title;
       if (dpadGameTitle) dpadGameTitle.textContent = activeConfig.title;
       if (oneBtnGameTitle) oneBtnGameTitle.textContent = activeConfig.title;
+      if (jdGameTitle) jdGameTitle.textContent = activeConfig.title;
       if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
 
       // Update per-game button labels
@@ -778,6 +882,10 @@
         btnOneBtnStartLabel.textContent = activeConfig.startLabel;
       }
 
+      if (btnJdStartLabel) {
+        btnJdStartLabel.textContent = activeConfig.leftDockLabel || 'START / RETRY';
+      }
+
       if (oneBtnMainLabel) oneBtnMainLabel.textContent = activeConfig.primaryLabel;
       if (oneBtnSubLabel) {
         oneBtnSubLabel.textContent = `${String(activeConfig.primaryKey || 'SPACE').toUpperCase()} • ACTION`;
@@ -794,8 +902,10 @@
       if (swipeMenuHint) swipeMenuHint.textContent = activeConfig.menuHint;
       if (dpadMenuHint) dpadMenuHint.textContent = activeConfig.menuHint;
       if (oneBtnMenuHint) oneBtnMenuHint.textContent = activeConfig.menuHint;
+      if (jdMenuHint) jdMenuHint.textContent = activeConfig.menuHint;
       if (gyroMenuHint) gyroMenuHint.textContent = activeConfig.menuHint;
       if (arrowsMenuHint) arrowsMenuHint.textContent = activeConfig.menuHint;
+      if (racerMenuHint) racerMenuHint.textContent = activeConfig.menuHint;
 
       if (ingameDpadUpLabel) {
         ingameDpadUpLabel.textContent =
@@ -803,10 +913,16 @@
       }
 
       gyroEngine.configure(activeConfig);
-      if (incomingType === 'steer-2way' || incomingType === 'gyro-steer') {
+      if (incomingType === 'gyro-racer') {
+        const resolvedRacerAngle =
+          typeof savedPrefs.triggerAngleDeg === 'number'
+            ? clampTriggerAngleDeg(savedPrefs.triggerAngleDeg, 55)
+            : clampTriggerAngleDeg(activeConfig.deadzoneDeg || 16, 55);
+        applyTriggerAngle(resolvedRacerAngle, false);
+      } else if (incomingType === 'steer-2way' || incomingType === 'gyro-steer') {
         const resolvedTriggerAngle =
           typeof savedPrefs.triggerAngleDeg === 'number'
-            ? clampTriggerAngleDeg(savedPrefs.triggerAngleDeg)
+            ? clampTriggerAngleDeg(savedPrefs.triggerAngleDeg, 65)
             : loadSavedTriggerAngle(activeConfig.defaultTriggerAngleDeg);
         applyTriggerAngle(resolvedTriggerAngle, false);
       }
@@ -836,7 +952,11 @@
 
     const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
 
-    if (cType === 'steer-2way' || cType === 'gyro-steer') {
+    if (cType === 'gyro-racer') {
+      tryLockOrientation('landscape');
+      viewGyro.classList.add('is-active');
+      applyRacerModeUI(true);
+    } else if (cType === 'steer-2way' || cType === 'gyro-steer') {
       tryLockOrientation('landscape');
       viewGyro.classList.add('is-active');
       const savedPrefs = loadGamePrefs(activeConfig.id);
@@ -882,20 +1002,34 @@
             : 'none';
       }
 
-      if (cType === 'one-button') {
+      if (cType === 'jump-duck') {
         gyroEngine.stop();
         if (swipeArena) swipeArena.style.display = 'none';
         if (ingameDpadArena) ingameDpadArena.style.display = 'none';
+        if (oneButtonArena) oneButtonArena.style.display = 'none';
         if (actionDock) actionDock.style.display = 'none';
+        if (oneButtonDock) oneButtonDock.style.display = 'none';
+        if (jumpDuckArena) jumpDuckArena.style.display = 'flex';
+        if (jumpDuckDock) jumpDuckDock.style.display = 'flex';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
+      } else if (cType === 'one-button') {
+        gyroEngine.stop();
+        if (swipeArena) swipeArena.style.display = 'none';
+        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
+        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
+        if (actionDock) actionDock.style.display = 'none';
+        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
         if (oneButtonArena) oneButtonArena.style.display = 'flex';
         if (oneButtonDock) oneButtonDock.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
+        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY JUMP/DUCK ▶';
         resizeOneBtnCanvas();
       } else if (cType === 'dpad') {
         gyroEngine.stop();
         if (swipeArena) swipeArena.style.display = 'none';
         if (oneButtonArena) oneButtonArena.style.display = 'none';
         if (oneButtonDock) oneButtonDock.style.display = 'none';
+        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
+        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
         if (ingameDpadArena) ingameDpadArena.style.display = 'flex';
         if (actionDock) actionDock.style.display = 'flex';
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY GYRO WHEEL ▶';
@@ -903,6 +1037,8 @@
         if (ingameDpadArena) ingameDpadArena.style.display = 'none';
         if (oneButtonArena) oneButtonArena.style.display = 'none';
         if (oneButtonDock) oneButtonDock.style.display = 'none';
+        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
+        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
         if (swipeArena) swipeArena.style.display = 'flex';
         if (actionDock) actionDock.style.display = 'flex';
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY 1-BTN ▶';
@@ -920,6 +1056,8 @@
         if (ingameDpadArena) ingameDpadArena.style.display = 'none';
         if (oneButtonArena) oneButtonArena.style.display = 'none';
         if (oneButtonDock) oneButtonDock.style.display = 'none';
+        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
+        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
         if (swipeArena) swipeArena.style.display = 'flex';
         if (actionDock) actionDock.style.display = 'flex';
         if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY TILT+SWIPE ▶';
@@ -1021,6 +1159,9 @@
   if (demoSwitchToGyroBtn) {
     demoSwitchToGyroBtn.addEventListener('click', () => launchDemoPreset('gyro'));
   }
+  if (demoSwitchToRacerBtn) {
+    demoSwitchToRacerBtn.addEventListener('click', () => launchDemoPreset('racer'));
+  }
   if (demoCycleModeBtn) {
     demoCycleModeBtn.addEventListener('click', () => {
       const cType = String(activeConfig.controllerType || '').toLowerCase();
@@ -1029,6 +1170,8 @@
       } else if (cType === 'tilt-swipe') {
         launchDemoPreset('onebtn');
       } else if (cType === 'one-button') {
+        launchDemoPreset('dino');
+      } else if (cType === 'jump-duck') {
         launchDemoPreset('dpad');
       } else {
         launchDemoPreset('gyro');
@@ -1279,8 +1422,10 @@
 
   bindCommandButton(btnDockStart, handleStartTapCommand);
   bindCommandButton(btnOneBtnStart, handleStartTapCommand);
+  bindCommandButton(btnJdStart, handleStartTapCommand);
   bindCommandButton(btnGyroStart, handleStartTapCommand);
   bindCommandButton(btnArrowModeStart, handleStartTapCommand);
+  bindCommandButton(btnRacerReplay, handleStartTapCommand);
 
   /**
    * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/lostpointercapture
@@ -1374,6 +1519,28 @@
     true
   );
 
+  // Mode C (controllerType === 'gyro-racer') Multi-Touch Racing Pedals & Utility Buttons
+  bindHoldableKeyButton(
+    btnRacerGas,
+    () => (activeConfig.keys && activeConfig.keys.up) || 'ArrowUp',
+    true
+  );
+  bindHoldableKeyButton(
+    btnRacerBrake,
+    () => (activeConfig.keys && activeConfig.keys.down) || 'ArrowDown',
+    true
+  );
+  bindHoldableKeyButton(
+    btnRacerCam,
+    () => (activeConfig.keys && activeConfig.keys.camera) || 'c',
+    true
+  );
+  bindHoldableKeyButton(
+    btnRacerHorn,
+    () => (activeConfig.keys && activeConfig.keys.horn) || 'h',
+    true
+  );
+
   // In-Game 4-Way Arcade D-Pad buttons (respects activeConfig.holdMode)
   bindHoldableKeyButton(
     document.getElementById('ingame-dpad-up'),
@@ -1390,6 +1557,18 @@
   bindHoldableKeyButton(
     document.getElementById('ingame-dpad-right'),
     () => (activeConfig.keys && activeConfig.keys.right) || 'ArrowRight'
+  );
+
+  // Dual-Thumb Split Jump & Duck Pedals (controllerType === 'jump-duck')
+  bindHoldableKeyButton(
+    btnJdDuck,
+    () => (activeConfig.keys && activeConfig.keys.down) || 'ArrowDown',
+    true
+  );
+  bindHoldableKeyButton(
+    btnJdJump,
+    () => (activeConfig.keys && activeConfig.keys.up) || 'ArrowUp',
+    true
   );
 
   // --------------------------------------------------------------------------
@@ -1462,9 +1641,11 @@
       'swipe-4way': 'SWIPE-4WAY SETTINGS',
       'steer-2way': 'STEER-2WAY SETTINGS',
       'gyro-steer': 'STEER-2WAY SETTINGS',
+      'gyro-racer': 'GYRO RACER SETTINGS',
       'tilt-swipe': 'TILT-SWIPE SETTINGS',
       dpad: 'ARCADE D-PAD SETTINGS',
-      'one-button': 'ONE-BUTTON SETTINGS'
+      'one-button': 'ONE-BUTTON SETTINGS',
+      'jump-duck': 'JUMP / DUCK SETTINGS'
     };
     if (settingsModalTitle) {
       settingsModalTitle.textContent = titleMap[cType] || 'CONTROLLER SETTINGS';
@@ -1475,7 +1656,12 @@
     }
     if (settingsGroupSteer) {
       settingsGroupSteer.style.display =
-        cType === 'steer-2way' || cType === 'gyro-steer' ? 'flex' : 'none';
+        cType === 'steer-2way' || cType === 'gyro-steer' || cType === 'gyro-racer'
+          ? 'flex'
+          : 'none';
+    }
+    if (settingsRowSteerMode) {
+      settingsRowSteerMode.style.display = cType === 'gyro-racer' ? 'none' : 'flex';
     }
     if (settingsGroupRunner) {
       settingsGroupRunner.style.display = cType === 'tilt-swipe' ? 'flex' : 'none';
@@ -1494,7 +1680,7 @@
     updateTogglePillUI(setDoubleTap, isDoubleTapEnabled);
     updateTogglePillUI(setSwipeTrail, isSwipeTrailEnabled);
 
-    // 2. steer-2way controls
+    // 2. steer-2way & gyro-racer controls
     if (setSteerMode) {
       setSteerMode.querySelectorAll('.seg-btn').forEach((btn) => {
         btn.classList.toggle(
@@ -1503,8 +1689,22 @@
         );
       });
     }
-    if (setSteerAngle) setSteerAngle.value = String(currentTriggerAngleDeg);
+    if (setSteerAngle) {
+      setSteerAngle.min = '10';
+      setSteerAngle.max = cType === 'gyro-racer' ? '55' : '65';
+      setSteerAngle.step = cType === 'gyro-racer' ? '1' : '5';
+      setSteerAngle.value = String(currentTriggerAngleDeg);
+    }
     if (valSteerAngle) valSteerAngle.textContent = `${currentTriggerAngleDeg}°`;
+    if (steerAngleScaleHints) {
+      if (cType === 'gyro-racer') {
+        steerAngleScaleHints.innerHTML =
+          '<span>10° Quick Tilt</span><span>16° Highway Default</span><span>55° Deep Turn</span>';
+      } else {
+        steerAngleScaleHints.innerHTML =
+          '<span>10° Quick Tilt</span><span>35° Standard</span><span>65° Deep Bend</span>';
+      }
+    }
 
     // 3. tilt-swipe controls
     updateTogglePillUI(setRunnerTiltEnabled, isPortraitTiltEnabled);
@@ -1565,7 +1765,9 @@
     const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
     const isGyroView = viewGyro && viewGyro.classList.contains('is-active');
     const isPlayingView = viewPlaying && viewPlaying.classList.contains('is-active');
-    if (isGyroView && (cType === 'steer-2way' || cType === 'gyro-steer')) {
+    if (isGyroView && cType === 'gyro-racer') {
+      applyRacerModeUI(true);
+    } else if (isGyroView && (cType === 'steer-2way' || cType === 'gyro-steer')) {
       applySteerModeUI(currentSteerMode, true);
     } else if (isPlayingView && cType === 'tilt-swipe') {
       if (isPortraitTiltEnabled) {
@@ -1629,7 +1831,7 @@
     });
   }
 
-  // 2. steer-2way listeners
+  // 2. steer-2way & gyro-racer listeners
   if (setSteerMode) {
     setSteerMode.querySelectorAll('.seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1647,8 +1849,10 @@
   if (setSteerAngle) {
     setSteerAngle.addEventListener('input', () => {
       const val = Number(setSteerAngle.value) || 35;
-      applyTriggerAngle(val, true);
-      saveGamePref({ triggerAngleDeg: currentTriggerAngleDeg });
+      const cType = String(activeConfig.controllerType || '').toLowerCase();
+      applyTriggerAngle(val, cType !== 'gyro-racer');
+      activeConfig.deadzoneDeg = currentTriggerAngleDeg;
+      saveGamePref({ triggerAngleDeg: currentTriggerAngleDeg, deadzoneDeg: currentTriggerAngleDeg });
     });
   }
 
@@ -1755,7 +1959,11 @@
       applyDpadScale(1);
 
       const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
-      if (cType === 'steer-2way' || cType === 'gyro-steer') {
+      if (cType === 'gyro-racer') {
+        gyroEngine.configure(activeConfig);
+        applyTriggerAngle(activeConfig.deadzoneDeg || 16, false);
+        applyRacerModeUI(false);
+      } else if (cType === 'steer-2way' || cType === 'gyro-steer') {
         currentSteerMode = activeConfig.defaultSteerMode || 'gyro';
         saveSteerMode(currentSteerMode);
         applyTriggerAngle(activeConfig.defaultTriggerAngleDeg || 35, true);
@@ -1775,35 +1983,39 @@
     });
   }
 
-  if (btnGyroIosPerm) {
-    btnGyroIosPerm.addEventListener('click', async () => {
+  [btnGyroIosPerm, btnRacerIosPerm].forEach((permBtn) => {
+    if (!permBtn) return;
+    permBtn.addEventListener('click', async () => {
       pulseHaptic(25);
       const granted = await gyroEngine.requestPermission();
       if (granted) {
-        btnGyroIosPerm.style.display = 'none';
-        if (currentSteerMode === 'gyro') {
+        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
+        if (btnRacerIosPerm) btnRacerIosPerm.style.display = 'none';
+        const cType = String(activeConfig.controllerType || '').toLowerCase();
+        if (cType === 'gyro-racer' || currentSteerMode === 'gyro') {
           gyroEngine.start();
         }
       }
     });
-  }
+  });
 
-  // Interactive drag on the 156px attitude dial for desktop preview testing (-90° to +90°)
-  if (gyroDialCircle) {
+  // Interactive drag on the 156px & 136px attitude dials for desktop preview testing (-90° to +90°)
+  [gyroDialCircle, racerDialCircle].forEach((dialEl) => {
+    if (!dialEl) return;
     let dialPointerId = null;
     let dialStartX = 0;
 
-    gyroDialCircle.addEventListener('pointerdown', (e) => {
-      if (e.target === btnGyroIosPerm) return;
+    dialEl.addEventListener('pointerdown', (e) => {
+      if (e.target === btnGyroIosPerm || e.target === btnRacerIosPerm) return;
       e.preventDefault();
       try {
-        gyroDialCircle.setPointerCapture(e.pointerId);
+        dialEl.setPointerCapture(e.pointerId);
       } catch (_e) {}
       dialPointerId = e.pointerId;
       dialStartX = e.clientX;
     });
 
-    gyroDialCircle.addEventListener('pointermove', (e) => {
+    dialEl.addEventListener('pointermove', (e) => {
       if (e.pointerId !== dialPointerId) return;
       const dx = e.clientX - dialStartX;
       const simulatedDeg = Math.max(-90, Math.min(90, Math.round(dx * 0.9)));
@@ -1816,9 +2028,9 @@
       gyroEngine.setManualTilt(0);
     };
 
-    gyroDialCircle.addEventListener('pointerup', endDialDrag);
-    gyroDialCircle.addEventListener('pointercancel', endDialDrag);
-  }
+    dialEl.addEventListener('pointerup', endDialDrag);
+    dialEl.addEventListener('pointercancel', endDialDrag);
+  });
 
   // --------------------------------------------------------------------------
   // 8. View B4 — One-Button Giant Tap/Hold Pad + Swipe-for-Menu-Arrows Engine

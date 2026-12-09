@@ -68,6 +68,14 @@
             >
               GYRO ▶
             </button>
+            <button
+              type="button"
+              class="demo-switch-btn demo-switch-cyan"
+              id="demo-switch-to-racer"
+              style="display: none"
+            >
+              RACER ▶
+            </button>
             <div class="room-badge tabular" id="lobby-room-badge" title="Tap to change Room Code">
               ROOM: <span id="lobby-room-code">ABCD</span>
             </div>
@@ -291,6 +299,26 @@
             </div>
           </div>
 
+          <!-- Upper 76% Option 4: Dual-Thumb Split Jump & Duck Arena (controllerType === 'jump-duck') -->
+          <div class="jump-duck-arena" id="jump-duck-arena" style="display: none">
+            <div class="jump-duck-grid" role="group" aria-label="Dual-Thumb Jump and Duck Pedals">
+              <button type="button" class="jd-pedal jd-pedal-duck" id="btn-jd-duck" aria-label="Hold Duck">
+                <span class="jd-chevron" aria-hidden="true">▼</span>
+                <span class="jd-label">DUCK</span>
+                <span class="jd-sublabel">HOLD • DOWN</span>
+              </button>
+              <button type="button" class="jd-pedal jd-pedal-jump" id="btn-jd-jump" aria-label="Tap or Hold Jump">
+                <span class="jd-chevron" aria-hidden="true">▲</span>
+                <span class="jd-label">JUMP</span>
+                <span class="jd-sublabel">TAP / HOLD • UP</span>
+              </button>
+            </div>
+
+            <div class="arena-hud-bottom jd-hud-bottom">
+              <span id="jd-menu-hint">LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP</span> • <span id="jd-game-title">DINO GAME</span>
+            </div>
+          </div>
+
           <!-- Lower 28% — 2-Button Console Action Dock (swipe-4way & dpad) -->
           <div class="action-dock" id="action-dock">
             <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
@@ -308,12 +336,20 @@
               <span class="onebtn-start-sub" id="btn-onebtn-start-sub">PLAY • RETRY TAP</span>
             </button>
           </div>
+
+          <!-- Lower 24% — Full-Width Jump-Duck Start/Retry Dock (controllerType === 'jump-duck') -->
+          <div class="jump-duck-dock" id="jump-duck-dock" style="display: none">
+            <button type="button" class="jd-start-btn" id="btn-jd-start">
+              <span class="jd-start-main" id="btn-jd-start-label">START / RETRY</span>
+              <span class="jd-start-sub">TAP TO RUN</span>
+            </button>
+          </div>
         </div>
       </section>
 
       <!-- ===================================================================
-           VIEW B3 — LANDSCAPE STEERING COCKPIT (controllerType === 'steer-2way' | 'gyro-steer')
-           Strict 2-Row 844x390 Layout: 48px Header + Dual-Mode (GYRO Wheel vs 2-Arrow Pedals)
+           VIEW B3 — LANDSCAPE STEERING COCKPIT (controllerType === 'steer-2way' | 'gyro-steer' | 'gyro-racer')
+           Strict 2-Row 844x390 Layout: 48px Header + Dual-Mode (GYRO Wheel vs 2-Arrow Pedals) or 3-Zone Racing Cockpit
            =================================================================== -->
       <section
         class="view-layer"
@@ -515,6 +551,113 @@
           </button>
         </div>
 
+        <!-- Row 2 (Mode C: controllerType === 'gyro-racer'): 3-Zone Landscape Racing Cockpit (28% Left / 38% Center / 34% Right) -->
+        <div class="racer-cockpit" id="racer-mode-cockpit">
+          <!-- Left Thumb Zone (28% width, 2-row stack) -->
+          <div class="racer-left-zone">
+            <!-- Top (52% height): Cyber Violet TAP / REPLAY button -->
+            <button type="button" class="racer-replay-btn" id="btn-racer-replay">
+              <span class="racer-replay-main">TAP / REPLAY</span>
+              <span class="racer-replay-sub">START • GARAGE</span>
+            </button>
+
+            <!-- Bottom (48% height, 2-column split): CAM [C] & HORN [H] -->
+            <div class="racer-util-row">
+              <button type="button" class="racer-util-btn" id="btn-racer-cam" aria-label="Toggle Camera (C)">
+                <span class="racer-util-kicker">VIEW</span>
+                <span class="racer-util-main">CAM [C]</span>
+              </button>
+              <button type="button" class="racer-util-btn" id="btn-racer-horn" aria-label="Honk Horn (H)">
+                <span class="racer-util-kicker">SIGNAL</span>
+                <span class="racer-util-main">HORN [H]</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Center Telemetry Zone (38% width): Compact 136px Shaded-Sector Steering Dial -->
+          <div class="gyro-dial-housing racer-center-zone" id="racer-dial-housing">
+            <div class="gyro-dial-row racer-dial-row">
+              <span class="gyro-flank-indicator left" id="racer-ind-left">◀ LEFT</span>
+
+              <div
+                class="gyro-dial-circle racer-dial-circle"
+                id="racer-dial-circle"
+                title="Tilt phone left or right past ±16° to steer highway lanes"
+              >
+                <svg
+                  class="gyro-sector-svg"
+                  viewBox="0 0 156 156"
+                  width="136"
+                  height="136"
+                  aria-hidden="true"
+                >
+                  <path
+                    id="racer-sector-left"
+                    class="gyro-sector-wedge"
+                    d="M 78 78 L 78 152 A 74 74 0 0 1 17.38 120.44 Z"
+                  />
+                  <path
+                    id="racer-sector-right"
+                    class="gyro-sector-wedge"
+                    d="M 78 78 L 138.62 120.44 A 74 74 0 0 1 78 152 Z"
+                  />
+                  <line x1="78" y1="6" x2="78" y2="150" class="gyro-ref-line-90" />
+                  <line x1="6" y1="78" x2="150" y2="78" class="gyro-ref-line-0" />
+                  <line
+                    id="racer-ref-line-diag-1"
+                    x1="17.38"
+                    y1="120.44"
+                    x2="138.62"
+                    y2="35.56"
+                    class="gyro-ref-line-45"
+                  />
+                  <line
+                    id="racer-ref-line-diag-2"
+                    x1="17.38"
+                    y1="35.56"
+                    x2="138.62"
+                    y2="120.44"
+                    class="gyro-ref-line-45"
+                  />
+                </svg>
+
+                <div class="gyro-horizon-rotor" id="racer-horizon-rotor">
+                  <div class="gyro-horizon-bar racer-horizon-bar"></div>
+                </div>
+
+                <div class="gyro-degree-readout tabular racer-degree-readout" id="racer-degree-readout">+0°</div>
+
+                <button
+                  type="button"
+                  class="gyro-ios-perm-btn"
+                  id="btn-racer-ios-perm"
+                  style="display: none"
+                >
+                  Enable Motion Sensors
+                </button>
+              </div>
+
+              <span class="gyro-flank-indicator right" id="racer-ind-right">RIGHT ▶</span>
+            </div>
+
+            <div class="gyro-menu-hint" id="racer-menu-hint">
+              TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS
+            </div>
+          </div>
+
+          <!-- Right Thumb Zone (34% width, side-by-side racing pedals: 42% BRAKE / 58% GAS) -->
+          <div class="racer-right-zone">
+            <button type="button" class="racer-pedal racer-pedal-brake" id="btn-racer-brake" aria-label="Hold Brake">
+              <span class="racer-pedal-kicker">HOLD • S</span>
+              <span class="racer-pedal-label">BRAKE</span>
+            </button>
+            <button type="button" class="racer-pedal racer-pedal-gas" id="btn-racer-gas" aria-label="Hold Gas">
+              <span class="racer-pedal-kicker">HOLD • W</span>
+              <span class="racer-pedal-label">GAS</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Launch-Time Steering Mode Picker Overlay for steer-2way games -->
         <div class="steer-mode-picker" id="steer-mode-picker" aria-label="Choose Steering Mode">
           <div class="steer-picker-panel">
@@ -624,9 +767,9 @@
               </div>
             </div>
 
-            <!-- 2. steer-2way Profile Settings (#settings-group-steer) -->
+            <!-- 2. steer-2way & gyro-racer Profile Settings (#settings-group-steer) -->
             <div class="settings-group" id="settings-group-steer" style="display: none">
-              <div class="settings-row settings-row-col">
+              <div class="settings-row settings-row-col" id="settings-row-steer-mode">
                 <span class="settings-label">Steering Mode</span>
                 <div class="settings-segmented" id="set-steer-mode" role="group" aria-label="Steering Mode">
                   <button
@@ -657,10 +800,10 @@
                   id="set-steer-angle"
                   min="10"
                   max="65"
-                  step="5"
+                  step="1"
                   value="35"
                 />
-                <div class="settings-scale-hints">
+                <div class="settings-scale-hints" id="steer-angle-scale-hints">
                   <span>10° Quick Tilt</span>
                   <span>35° Standard</span>
                   <span>65° Deep Bend</span>

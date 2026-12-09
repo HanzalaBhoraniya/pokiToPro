@@ -32,7 +32,7 @@
   const OP_LOBBY_NAV = 0x15;
   const OP_COMMAND = 0x16;
 
-  // Shared Key ID Table (1..7)
+  // Shared Key ID Table (1..9)
   const ID_TO_KEY = {
     1: 'ArrowUp',
     2: 'ArrowDown',
@@ -40,7 +40,9 @@
     4: 'ArrowRight',
     5: 'Space',
     6: 'Escape',
-    7: 'Enter'
+    7: 'Enter',
+    8: 'h',
+    9: 'c'
   };
 
   // Lobby Nav ID Table (1..5)

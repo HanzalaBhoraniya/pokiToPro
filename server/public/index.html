@@ -485,7 +485,7 @@
 
       <section class="catalog-card">
         <h2 class="section-heading" style="margin-bottom: 4px">
-          8 Curated Couch-Ready Games
+          11 Curated Couch-Ready Games
         </h2>
         <div class="games-grid" id="games-grid"></div>
       </section>
@@ -508,17 +508,21 @@
           grid.innerHTML = games
             .map((g) => {
               const badge =
-                g.controllerType === 'tilt-swipe'
-                  ? 'TILT + SWIPE'
-                  : g.controllerType === 'one-button'
-                    ? '1-BTN • SWIPE'
-                    : g.controllerType === 'swipe-4way'
-                      ? 'SWIPE'
-                      : g.controllerType === 'steer-2way'
-                        ? 'GYRO / ARROWS'
-                        : g.controllerType === 'gyro-steer'
-                          ? 'GYRO'
-                          : 'D-PAD';
+                g.controllerType === 'jump-duck'
+                  ? 'JUMP / DUCK'
+                  : g.controllerType === 'gyro-racer'
+                    ? 'GYRO RACER'
+                    : g.controllerType === 'tilt-swipe'
+                      ? 'TILT + SWIPE'
+                      : g.controllerType === 'one-button'
+                        ? '1-BTN • SWIPE'
+                        : g.controllerType === 'swipe-4way'
+                          ? 'SWIPE'
+                          : g.controllerType === 'steer-2way'
+                            ? 'GYRO / ARROWS'
+                            : g.controllerType === 'gyro-steer'
+                              ? 'GYRO'
+                              : 'D-PAD';
               const safeTitle = escapeHtml(g.title);
               const safeThumb = escapeHtml(g.thumbnail);
               const safeBadge = escapeHtml(badge);

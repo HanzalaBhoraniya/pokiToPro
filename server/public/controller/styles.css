@@ -720,6 +720,132 @@ body {
   color: #09090B;
 }
 
+/* Upper 76% Option 4: Dual-Thumb Split Jump & Duck Arena (controllerType === 'jump-duck') */
+.jump-duck-arena {
+  position: relative;
+  flex: 0 0 calc(76% - 7px);
+  height: calc(76% - 7px);
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jump-duck-grid {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.jd-pedal {
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  background: var(--surface-carbon);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  cursor: pointer;
+  transition: transform 80ms cubic-bezier(0.16, 1, 0.3, 1),
+              background 100ms ease,
+              border-color 100ms ease,
+              color 100ms ease,
+              box-shadow 100ms ease;
+}
+
+.jd-pedal-duck {
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  box-shadow:
+    inset 0 0 32px rgba(124, 58, 237, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.jd-pedal-duck .jd-chevron {
+  font-size: 36px;
+  line-height: 1;
+  color: #A78BFA;
+}
+
+.jd-pedal-duck:active,
+.jd-pedal-duck.is-pressed {
+  transform: scale(0.96);
+  background: var(--accent-violet);
+  border-color: #A78BFA;
+  color: #FFFFFF;
+  box-shadow:
+    0 0 38px rgba(124, 58, 237, 0.75),
+    0 0 64px rgba(124, 58, 237, 0.32);
+}
+
+.jd-pedal-duck:active .jd-chevron,
+.jd-pedal-duck.is-pressed .jd-chevron,
+.jd-pedal-duck:active .jd-sublabel,
+.jd-pedal-duck.is-pressed .jd-sublabel {
+  color: #FFFFFF;
+}
+
+.jd-pedal-jump {
+  border: 2px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow:
+    inset 0 0 32px rgba(0, 229, 255, 0.16),
+    0 12px 32px rgba(0, 229, 255, 0.16);
+}
+
+.jd-pedal-jump .jd-chevron {
+  font-size: 36px;
+  line-height: 1;
+  color: var(--accent-cyan);
+}
+
+.jd-pedal-jump:active,
+.jd-pedal-jump.is-pressed {
+  transform: scale(0.96);
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: #09090B;
+  box-shadow:
+    0 0 42px rgba(0, 229, 255, 0.8),
+    0 0 72px rgba(0, 229, 255, 0.35);
+}
+
+.jd-pedal-jump:active .jd-chevron,
+.jd-pedal-jump.is-pressed .jd-chevron,
+.jd-pedal-jump:active .jd-label,
+.jd-pedal-jump.is-pressed .jd-label,
+.jd-pedal-jump:active .jd-sublabel,
+.jd-pedal-jump.is-pressed .jd-sublabel {
+  color: #09090B;
+}
+
+.jd-label {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.jd-sublabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.jd-hud-bottom {
+  position: static;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
 /* Lower 28% — Console Action Dock */
 .action-dock {
   flex: 0 0 calc(28% - 7px);
@@ -729,15 +855,17 @@ body {
   gap: 12px;
 }
 
-/* Lower 24% — One-Button Full-Width Cyber Violet START / A Dock */
-.one-button-dock {
+/* Lower 24% — One-Button & Jump-Duck Full-Width Cyber Violet START Dock */
+.one-button-dock,
+.jump-duck-dock {
   flex: 0 0 calc(24% - 7px);
   height: calc(24% - 7px);
   width: 100%;
   display: flex;
 }
 
-.onebtn-start-btn {
+.onebtn-start-btn,
+.jd-start-btn {
   width: 100%;
   height: 100%;
   border-radius: 18px;
@@ -758,19 +886,23 @@ body {
 }
 
 .onebtn-start-btn:active,
-.onebtn-start-btn.is-pressed {
+.onebtn-start-btn.is-pressed,
+.jd-start-btn:active,
+.jd-start-btn.is-pressed {
   transform: scale(0.97);
   background: #8B5CF6;
   box-shadow: 0 0 36px rgba(124, 58, 237, 0.75);
 }
 
-.onebtn-start-main {
+.onebtn-start-main,
+.jd-start-main {
   font-size: 17px;
   font-weight: 800;
   letter-spacing: 0.06em;
 }
 
-.onebtn-start-sub {
+.onebtn-start-sub,
+.jd-start-sub {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -939,7 +1071,8 @@ body {
   align-items: stretch;
 }
 
-#view-gyro[data-steer-mode="arrows"] .gyro-cockpit {
+#view-gyro[data-steer-mode="arrows"] .gyro-cockpit,
+#view-gyro[data-steer-mode="racer"] .gyro-cockpit {
   display: none;
 }
 
@@ -957,6 +1090,239 @@ body {
 
 #view-gyro[data-steer-mode="arrows"] .arrows-cockpit {
   display: grid;
+}
+
+/* Row 2 (Mode C: controllerType === 'gyro-racer'): 3-Zone Racing Cockpit (28% Left / 38% Center / 34% Right) */
+.racer-cockpit {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 14px 14px;
+  display: none;
+  grid-template-columns: 28fr 38fr 34fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+#view-gyro[data-steer-mode="racer"] .racer-cockpit {
+  display: grid;
+}
+
+.racer-left-zone {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 52fr 48fr;
+  gap: 10px;
+}
+
+.racer-replay-btn {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: var(--accent-violet);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: var(--font-display);
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(124, 58, 237, 0.38);
+  transition: transform 80ms ease, background 110ms ease, box-shadow 110ms ease;
+}
+
+.racer-replay-btn:active,
+.racer-replay-btn.is-pressed {
+  transform: scale(0.96);
+  background: #8B5CF6;
+  box-shadow: 0 0 34px rgba(124, 58, 237, 0.75);
+}
+
+.racer-replay-main {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.racer-replay-sub {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.8);
+  text-transform: uppercase;
+}
+
+.racer-util-row {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.racer-util-btn {
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  background: var(--surface-carbon);
+  border: 1.5px solid rgba(0, 229, 255, 0.42);
+  color: var(--accent-cyan);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: var(--font-display);
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 20px rgba(0, 0, 0, 0.45),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: transform 80ms ease, background 100ms ease, color 100ms ease, border-color 100ms ease, box-shadow 100ms ease;
+}
+
+.racer-util-btn:active,
+.racer-util-btn.is-pressed {
+  transform: scale(0.95);
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: #09090B;
+  box-shadow: 0 0 28px var(--accent-cyan-glow);
+}
+
+.racer-util-kicker {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.racer-util-btn:active .racer-util-kicker,
+.racer-util-btn.is-pressed .racer-util-kicker {
+  color: #09090B;
+}
+
+.racer-util-main {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.racer-center-zone {
+  padding: 4px 8px;
+  gap: 4px;
+}
+
+.racer-dial-row {
+  gap: 8px;
+}
+
+.racer-dial-circle {
+  width: 136px;
+  height: 136px;
+  min-width: 136px;
+  min-height: 136px;
+}
+
+.racer-horizon-bar {
+  width: 106px;
+}
+
+.racer-degree-readout {
+  bottom: 14px;
+  font-size: 14px;
+}
+
+.racer-right-zone {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 42fr 58fr;
+  gap: 10px;
+}
+
+.racer-pedal {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  cursor: pointer;
+  transition: transform 80ms ease, background 100ms ease, color 100ms ease, border-color 100ms ease, box-shadow 100ms ease;
+}
+
+.racer-pedal-kicker {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  opacity: 0.82;
+  text-transform: uppercase;
+}
+
+.racer-pedal-label {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.racer-pedal-brake {
+  background: linear-gradient(
+    180deg,
+    rgba(244, 63, 94, 0.18) 0%,
+    rgba(19, 19, 24, 0.96) 100%
+  );
+  border: 2px solid #F43F5E;
+  color: #FDA4AF;
+  box-shadow:
+    inset 0 0 24px rgba(244, 63, 94, 0.16),
+    0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.racer-pedal-brake:active,
+.racer-pedal-brake.is-pressed {
+  transform: scale(0.96);
+  background: #F43F5E;
+  border-color: #FB7185;
+  color: #09090B;
+  box-shadow: 0 0 36px rgba(244, 63, 94, 0.65);
+}
+
+.racer-pedal-gas {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 185, 129, 0.22) 0%,
+    rgba(0, 229, 255, 0.16) 55%,
+    rgba(19, 19, 24, 0.96) 100%
+  );
+  border: 2.5px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow:
+    inset 0 0 28px rgba(0, 229, 255, 0.2),
+    0 10px 28px rgba(0, 229, 255, 0.18);
+}
+
+.racer-pedal-gas:active,
+.racer-pedal-gas.is-pressed {
+  transform: scale(0.96);
+  background: linear-gradient(180deg, #10B981 0%, #00E5FF 100%);
+  border-color: #34D399;
+  color: #09090B;
+  box-shadow:
+    0 0 40px rgba(0, 229, 255, 0.75),
+    0 0 60px rgba(16, 185, 129, 0.35);
 }
 
 .steer-arrow-pedal {

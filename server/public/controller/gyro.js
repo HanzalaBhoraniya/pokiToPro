@@ -41,12 +41,17 @@
         if (!Number.isFinite(n)) return 14;
         return Math.max(8, Math.min(30, Math.round(n)));
       }
+      if (this.isRacerProfile) {
+        if (!Number.isFinite(n)) return 16;
+        return Math.max(10, Math.min(55, Math.round(n)));
+      }
       if (!Number.isFinite(n)) return 35;
       return Math.max(10, Math.min(65, Math.round(n)));
     }
 
     configure(gameConfig = {}) {
       const cType = String(gameConfig.controllerType || '').toLowerCase();
+      this.isRacerProfile = cType === 'gyro-racer';
       if (gameConfig.mode === 'portrait-lanes' || cType === 'tilt-swipe') {
         this.mode = 'portrait-lanes';
         const laneDeadzone = Number(gameConfig.deadzoneDeg);
@@ -54,6 +59,14 @@
         this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 45;
         this.currentLane = 0;
         this.suppressLaneUntil = 0;
+      } else if (this.isRacerProfile) {
+        this.mode = 'landscape-wheel';
+        const racerAngle =
+          gameConfig.deadzoneDeg !== undefined
+            ? Number(gameConfig.deadzoneDeg)
+            : Number(gameConfig.defaultTriggerAngleDeg);
+        this.deadzoneDeg = this._clampTriggerAngle(racerAngle || 16);
+        this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 65;
       } else {
         this.mode = 'landscape-wheel';
         const rawAngle =
@@ -193,10 +206,17 @@
       this._processTilt(wheelTilt);
     }
 
+    _normalizeAngle180(deg) {
+      const n = Number(deg) || 0;
+      return ((((n + 180) % 360) + 360) % 360) - 180;
+    }
+
     _processTilt(rawDeg) {
+      const normalizedDeg = this._normalizeAngle180(rawDeg);
+
       if (this.mode === 'portrait-lanes') {
         const maxLim = this.maxSteerDeg || 45;
-        let clampedGamma = Number(rawDeg) || 0;
+        let clampedGamma = normalizedDeg;
         if (clampedGamma > 90) clampedGamma = 90;
         if (clampedGamma < -90) clampedGamma = -90;
         this.calibratedDeg = Math.max(-maxLim, Math.min(maxLim, clampedGamma));
@@ -228,7 +248,7 @@
       }
 
       const maxLim = this.maxSteerDeg || 90;
-      let clampedTilt = Number(rawDeg) || 0;
+      let clampedTilt = normalizedDeg;
       if (clampedTilt > maxLim) clampedTilt = maxLim;
       if (clampedTilt < -maxLim) clampedTilt = -maxLim;
 

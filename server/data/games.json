@@ -199,5 +199,74 @@
     },
     "category": "Rhythm Platformer",
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/neon-challenge-legends.png"
+  },
+  {
+    "id": "mr-racer",
+    "slug": "mr-racer",
+    "title": "MR RACER - Car Racing",
+    "url": "https://poki.com/en/g/mr-racer-car-racing",
+    "controllerType": "gyro-racer",
+    "deadzoneDeg": 16,
+    "maxSteerDeg": 65,
+    "menuHint": "TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS",
+    "startTap": {
+      "x": 0.58,
+      "y": 0.80
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "horn": "h",
+      "camera": "c",
+      "action": "Enter"
+    },
+    "category": "Highway Arcade Racer",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/mr-racer-car-racing.png"
+  },
+  {
+    "id": "dinosaur-game",
+    "slug": "dinosaur-game",
+    "title": "Dino Game",
+    "url": "https://poki.com/en/g/dinosaur-game",
+    "controllerType": "jump-duck",
+    "leftDockLabel": "START / RETRY",
+    "menuHint": "LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP",
+    "startTap": {
+      "x": 0.50,
+      "y": 0.55
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "action": "Space"
+    },
+    "category": "Endless Runner",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/dinosaur-game.png"
+  },
+  {
+    "id": "level-devil",
+    "slug": "level-devil",
+    "title": "Level Devil",
+    "url": "https://poki.com/en/g/level-devil",
+    "controllerType": "dpad",
+    "holdMode": true,
+    "leftDockLabel": "PLAY / TAP",
+    "rightDockLabel": "JUMP",
+    "menuHint": "D-PAD TO RUN & ENTER DOORS • JUMP TO LEAP",
+    "startTap": {
+      "x": 0.50,
+      "y": 0.65
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "action": "Space"
+    },
+    "category": "Troll Platformer",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/level-devil.png"
   }
 ]

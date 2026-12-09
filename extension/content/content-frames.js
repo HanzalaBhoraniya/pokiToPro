@@ -18,7 +18,13 @@
     Space: { key: ' ', code: 'Space', keyCode: 32, which: 32 },
     ' ': { key: ' ', code: 'Space', keyCode: 32, which: 32 },
     Escape: { key: 'Escape', code: 'Escape', keyCode: 27, which: 27 },
-    Enter: { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }
+    Enter: { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 },
+    h: { key: 'h', code: 'KeyH', keyCode: 72, which: 72 },
+    H: { key: 'h', code: 'KeyH', keyCode: 72, which: 72 },
+    KeyH: { key: 'h', code: 'KeyH', keyCode: 72, which: 72 },
+    c: { key: 'c', code: 'KeyC', keyCode: 67, which: 67 },
+    C: { key: 'c', code: 'KeyC', keyCode: 67, which: 67 },
+    KeyC: { key: 'c', code: 'KeyC', keyCode: 67, which: 67 }
   };
 
   // Track currently held keys so we avoid duplicate keydown spam and can releaseAll cleanly

@@ -384,6 +384,8 @@
   // --------------------------------------------------------------------------
   function controllerBadgeLabel(controllerType) {
     const t = String(controllerType || '').toLowerCase();
+    if (t === 'jump-duck') return 'JUMP / DUCK';
+    if (t === 'gyro-racer') return 'GYRO RACER';
     if (t === 'tilt-swipe') return 'TILT + SWIPE';
     if (t === 'one-button' || t.includes('one-button')) return '1-BTN • SWIPE';
     if (t.includes('swipe')) return 'SWIPE';

@@ -421,21 +421,15 @@ io.on('connection', (socket) => {
 
   socket.on('relay:ping', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    if (!meta || !meta.code) {
-      socket.emit('relay:pong', payload);
-      return;
-    }
+    if (!meta || !meta.code) return;
     const room = rooms.get(meta.code);
-    if (!room) {
-      socket.emit('relay:pong', payload);
-      return;
-    }
+    if (!room) return;
     const peerSocketId =
       meta.role === 'controller' ? room.hostSocketId : room.controllerSocketId;
     if (peerSocketId) {
       io.to(peerSocketId).emit('relay:ping', { ...payload, roomCode: meta.code, from: socket.id });
     } else {
-      socket.emit('relay:pong', payload);
+      socket.emit('relay:pong', { ...payload, roomCode: meta.code });
     }
   });
 

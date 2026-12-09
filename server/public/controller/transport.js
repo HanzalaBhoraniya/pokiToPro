@@ -32,7 +32,7 @@
   const OP_LOBBY_NAV = 0x15;
   const OP_COMMAND = 0x16;
 
-  // Shared Key ID Table (1..7)
+  // Shared Key ID Table (1..9)
   const KEY_TO_ID = {
     ArrowUp: 1,
     ArrowDown: 2,
@@ -41,7 +41,13 @@
     Space: 5,
     ' ': 5,
     Escape: 6,
-    Enter: 7
+    Enter: 7,
+    h: 8,
+    H: 8,
+    KeyH: 8,
+    c: 9,
+    C: 9,
+    KeyC: 9
   };
 
   // Lobby Nav ID Table (1..5)
@@ -430,14 +436,14 @@
         clearTimeout(this.fallbackTimer);
       }
       if (this.dataChannel && this.dataChannel.readyState === 'open') {
-        this._setTransportMode('p2p', this.rttMs || 3);
+        this._setTransportMode('p2p', this.rttMs ?? 3);
         return;
       }
       this.fallbackTimer = setTimeout(() => {
         if (this.dataChannel && this.dataChannel.readyState === 'open') {
-          this._setTransportMode('p2p', this.rttMs || 3);
+          this._setTransportMode('p2p', this.rttMs ?? 3);
         } else {
-          this._setTransportMode('relay', this.rttMs || 24);
+          this._setTransportMode('relay', this.rttMs ?? 24);
         }
       }, P2P_FALLBACK_TIMEOUT_MS);
     }
