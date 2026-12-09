@@ -29,34 +29,38 @@ function syncLockedFramePortReference() {
 
 /**
  * Pipes a gameplay input message directly in memory over active 'poki-frame-fast'
- * Port(s) for targetTabId, falling back to chrome.tabs.sendMessage only if no
- * frame port is connected yet.
+ * Port(s) for targetTabId, and also sends via chrome.tabs.sendMessage if no sub-frame
+ * port (frameId > 0) received the packet directly (deduplicated in O(1) by content-frames.js).
  */
 function postFastGameInput(targetTabId, messageObj) {
   if (targetTabId === null) return;
 
-  let deliveredViaPort = false;
+  let deliveredToAnyPort = false;
+  let deliveredToSubframePort = false;
   for (const port of activeFramePorts) {
     if (port._tabId === targetTabId) {
       try {
         port.postMessage(messageObj);
-        deliveredViaPort = true;
+        deliveredToAnyPort = true;
+        if (typeof port._frameId === 'number' && port._frameId > 0) {
+          deliveredToSubframePort = true;
+        }
       } catch (_e) {
         activeFramePorts.delete(port);
       }
     }
   }
 
-  if (!deliveredViaPort && lockedFramePort && lockedFramePort._tabId === targetTabId) {
+  if (!deliveredToAnyPort && lockedFramePort && lockedFramePort._tabId === targetTabId) {
     try {
       lockedFramePort.postMessage(messageObj);
-      deliveredViaPort = true;
+      deliveredToAnyPort = true;
     } catch (_e) {
       lockedFramePort = null;
     }
   }
 
-  if (!deliveredViaPort) {
+  if (!deliveredToAnyPort || !deliveredToSubframePort) {
     chrome.tabs.sendMessage(targetTabId, messageObj).catch(() => {});
   }
 }
@@ -86,7 +90,10 @@ chrome.runtime.onConnect.addListener((port) => {
 
   if (port.name === 'poki-frame-fast') {
     const tabId = port.sender && port.sender.tab ? port.sender.tab.id : null;
+    const frameId =
+      port.sender && typeof port.sender.frameId === 'number' ? port.sender.frameId : 0;
     port._tabId = tabId;
+    port._frameId = frameId;
     activeFramePorts.add(port);
     if (tabId !== null && (lockedTabId === null || tabId === lockedTabId)) {
       lockedFramePort = port;
@@ -205,9 +212,61 @@ chrome.runtime.onStartup.addListener(() => {
 const initReadyPromise = initConsoleState();
 
 // ----------------------------------------------------------------------------
-// 2. Background Live games.json Sync
+// 2. Background Live games.json Sync & Game URL Slug Resolver
 // ----------------------------------------------------------------------------
+let knownGamesCatalog = [];
+
+async function loadBundledGamesCatalog() {
+  try {
+    const localUrl = chrome.runtime.getURL('data/fallback-games.json');
+    const res = await fetch(localUrl);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        knownGamesCatalog = data;
+      }
+    }
+  } catch (_e) {}
+
+  try {
+    const stored = await chrome.storage.local.get(['cachedGames']);
+    if (Array.isArray(stored.cachedGames) && stored.cachedGames.length > 0) {
+      knownGamesCatalog = stored.cachedGames;
+    }
+  } catch (_e) {}
+}
+
+loadBundledGamesCatalog();
+
+function resolveGameForUrl(urlStr, fallbackGame = null) {
+  if (!urlStr) return fallbackGame;
+  try {
+    const u = new URL(urlStr);
+    const match = u.pathname.match(/\/g\/([^/?#]+)/);
+    if (!match || !match[1]) return fallbackGame;
+    const slug = match[1].toLowerCase();
+
+    if (
+      fallbackGame &&
+      (String(fallbackGame.slug || '').toLowerCase() === slug ||
+        String(fallbackGame.url || '').toLowerCase().includes(`/g/${slug}`))
+    ) {
+      return fallbackGame;
+    }
+
+    const found = knownGamesCatalog.find(
+      (g) =>
+        String(g.slug || '').toLowerCase() === slug ||
+        String(g.id || '').toLowerCase() === slug ||
+        String(g.url || '').toLowerCase().includes(`/g/${slug}`)
+    );
+    if (found) return found;
+  } catch (_e) {}
+  return fallbackGame;
+}
+
 async function syncLiveGamesCatalog() {
+  await loadBundledGamesCatalog();
   const serverUrl =
     (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
     'http://localhost:3000';
@@ -216,6 +275,7 @@ async function syncLiveGamesCatalog() {
     if (res.ok) {
       const games = await res.json();
       if (Array.isArray(games) && games.length > 0) {
+        knownGamesCatalog = games;
         await chrome.storage.local.set({ cachedGames: games });
       }
     }
@@ -511,8 +571,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     }
 
     const nextMode = playing ? 'playing' : 'lobby';
-    const nextGame = playing ? hostSessionState.game : null;
-    if (hostSessionState.mode !== nextMode) {
+    const nextGame = playing ? resolveGameForUrl(currentUrl, hostSessionState.game) : null;
+    if (
+      hostSessionState.mode !== nextMode ||
+      (playing && nextGame && hostSessionState.game?.id !== nextGame.id)
+    ) {
       hostSessionState.mode = nextMode;
       hostSessionState.game = nextGame;
       updateOffscreenState({
@@ -547,14 +610,17 @@ function updateOffscreenState(partialState) {
 function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
   lockedTabId = senderTabId;
   syncLockedFramePortReference();
-  const effectiveUrl = (senderTab && senderTab.url) || msgUrl || '';
+  // Prefer msgUrl (window.location.href from content script at document_start) over potentially stale senderTab.url
+  const effectiveUrl = msgUrl || (senderTab && senderTab.url) || '';
   const inGame = isPokiGameUrl(effectiveUrl);
   if (!inGame && isPokiUrl(effectiveUrl)) {
     clearDisconnectGraceTimer(false);
     hostSessionState.lobbyUrl = effectiveUrl;
   }
   hostSessionState.mode = inGame ? 'playing' : 'lobby';
-  if (!inGame) {
+  if (inGame) {
+    hostSessionState.game = resolveGameForUrl(effectiveUrl, hostSessionState.game);
+  } else {
     hostSessionState.game = null;
   }
   hostSessionState.muted = Boolean(senderTab && senderTab.mutedInfo?.muted);

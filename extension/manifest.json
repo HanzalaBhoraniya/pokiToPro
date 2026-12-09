@@ -13,6 +13,8 @@
     "https://poki.com/*",
     "https://*.poki.com/*",
     "https://*.poki-cdn.com/*",
+    "https://*.poki-gdn.com/*",
+    "https://*.poki.io/*",
     "https://*.onrender.com/*",
     "http://localhost:3000/*",
     "http://127.0.0.1:3000/*"
@@ -43,10 +45,14 @@
       "matches": [
         "https://poki.com/*",
         "https://*.poki.com/*",
-        "https://*.poki-cdn.com/*"
+        "https://*.poki-cdn.com/*",
+        "https://*.poki-gdn.com/*",
+        "https://*.poki.io/*"
       ],
-      "run_at": "document_idle",
+      "run_at": "document_start",
       "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
       "js": [
         "content/content-frames.js"
       ]

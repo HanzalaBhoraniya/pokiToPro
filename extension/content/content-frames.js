@@ -53,10 +53,39 @@
   }
 
   /**
-   * Finds the largest visible <canvas> in this frame.
+   * Recursively finds all <iframe> elements in the current document, including inside open Shadow DOMs.
    */
-  function getPrimaryGameCanvas() {
-    const canvases = Array.from(document.querySelectorAll('canvas'));
+  function getAllChildIframes(root = document) {
+    const results = [];
+    if (!root || !root.querySelectorAll) return results;
+    const directIframes = root.querySelectorAll('iframe');
+    directIframes.forEach((f) => results.push(f));
+
+    const allEls = root.querySelectorAll('*');
+    for (let i = 0; i < allEls.length; i++) {
+      const sr = allEls[i].shadowRoot;
+      if (sr) {
+        const nested = getAllChildIframes(sr);
+        for (let j = 0; j < nested.length; j++) {
+          results.push(nested[j]);
+        }
+      }
+    }
+    return results;
+  }
+
+  /**
+   * Finds the largest visible <canvas> in this frame (including inside open Shadow DOMs).
+   */
+  function getPrimaryGameCanvas(root = document) {
+    if (!root || !root.querySelectorAll) return null;
+    const canvases = Array.from(root.querySelectorAll('canvas'));
+    const allEls = root.querySelectorAll('*');
+    for (let i = 0; i < allEls.length; i++) {
+      if (allEls[i].shadowRoot) {
+        canvases.push(...allEls[i].shadowRoot.querySelectorAll('canvas'));
+      }
+    }
     if (canvases.length === 0) return null;
 
     let bestCanvas = null;
@@ -70,25 +99,61 @@
         bestCanvas = c;
       }
     }
-    return maxArea >= 4000 ? bestCanvas : null;
+    return maxArea >= 1000 ? bestCanvas : canvases[0] || null;
   }
 
   function focusGameCanvas(canvas) {
-    if (!canvas) return;
     try {
-      if (!canvas.hasAttribute('tabindex')) {
-        canvas.setAttribute('tabindex', '-1');
-      }
       window.focus();
-      canvas.focus({ preventScroll: true });
+      if (canvas) {
+        if (!canvas.hasAttribute('tabindex')) {
+          canvas.setAttribute('tabindex', '-1');
+        }
+        canvas.focus({ preventScroll: true });
+      }
     } catch (_e) {}
   }
 
+  function createSyntheticKeyboardEvent(eventType, descriptor) {
+    const ev = new KeyboardEvent(eventType, {
+      key: descriptor.key,
+      code: descriptor.code,
+      keyCode: descriptor.keyCode,
+      which: descriptor.which,
+      charCode: eventType === 'keypress' ? descriptor.keyCode : 0,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window
+    });
+    try {
+      Object.defineProperty(ev, 'keyCode', { get: () => descriptor.keyCode });
+      Object.defineProperty(ev, 'which', { get: () => descriptor.which });
+    } catch (_e) {}
+    return ev;
+  }
+
   /**
-   * Dispatches a KeyboardEvent on a single primary target (canvas || document.body || document)
-   * with bubbles: true so it propagates naturally through canvas -> document -> window once.
+   * Dispatches a KeyboardEvent inside the active game frame.
+   * Only dispatches in frames that actually host a game canvas (or leaf game frames with no child iframes)
+   * so parent wrapper frames never interfere. Dispatches with bubbles: true on the primary target
+   * (canvas -> document -> window); if no canvas is in the DOM yet, dispatches directly on document/window.
    */
   function fireKeyEventOnPrimaryTarget(eventType, rawKey) {
+    const canvas = getPrimaryGameCanvas();
+    const childFrames = getAllChildIframes();
+
+    // If this frame is merely an outer container with child iframes and no game canvas,
+    // focus the child iframe so keyboard focus enters the game frame.
+    if (!canvas && childFrames.length > 0) {
+      childFrames.forEach((f) => {
+        try {
+          f.focus();
+        } catch (_e) {}
+      });
+      return;
+    }
+
     const descriptor = KEY_MAP[rawKey] || {
       key: rawKey,
       code: rawKey,
@@ -96,28 +161,29 @@
       which: 0
     };
 
-    const canvas = getPrimaryGameCanvas();
-    if (canvas && eventType === 'keydown') {
+    if (eventType === 'keydown') {
       focusGameCanvas(canvas);
     }
 
-    const primaryTarget = canvas || document.body || document.documentElement || document;
+    const activeEl =
+      document.activeElement &&
+      document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement &&
+      document.activeElement.tagName !== 'IFRAME'
+        ? document.activeElement
+        : null;
+
+    const primaryTarget =
+      canvas || activeEl || document.body || document.documentElement || document || window;
 
     try {
-      const ev = new KeyboardEvent(eventType, {
-        key: descriptor.key,
-        code: descriptor.code,
-        keyCode: descriptor.keyCode,
-        which: descriptor.which,
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        view: window
-      });
-      Object.defineProperty(ev, 'keyCode', { get: () => descriptor.keyCode });
-      Object.defineProperty(ev, 'which', { get: () => descriptor.which });
+      const ev = createSyntheticKeyboardEvent(eventType, descriptor);
       primaryTarget.dispatchEvent(ev);
-    } catch (_e) {}
+    } catch (_e) {
+      try {
+        window.dispatchEvent(createSyntheticKeyboardEvent(eventType, descriptor));
+      } catch (_err) {}
+    }
   }
 
   /**
@@ -132,7 +198,7 @@
       if (!heldKeys.has(rawKey)) {
         fireKeyEventOnPrimaryTarget('keyup', rawKey);
       }
-    }, 45);
+    }, 55);
   }
 
   /**
@@ -177,13 +243,34 @@
    * Dispatches a calibrated PointerEvent + MouseEvent click sequence at normalized
    * coordinates startTap: { x: 0.50, y: 0.75 }, targeting document.elementFromPoint(clientX, clientY)
    * so both HTML DOM "Play" overlays and WebGL <canvas> buttons receive the tap.
+   * Also sends Space/Enter key pulses on startTap for games whose start/retry screens expect keyboard start.
    */
   function dispatchCalibratedStartTap(coords = { x: 0.50, y: 0.75 }) {
     const canvas = getPrimaryGameCanvas();
-    if (!canvas) return;
+    const childFrames = getAllChildIframes();
+
+    // If this frame is just an outer wrapper with child iframes and no canvas, focus the child iframe
+    if (!canvas && childFrames.length > 0) {
+      childFrames.forEach((f) => {
+        try {
+          f.focus();
+        } catch (_e) {}
+      });
+      return;
+    }
 
     focusGameCanvas(canvas);
-    const rect = canvas.getBoundingClientRect();
+
+    let rect = canvas ? canvas.getBoundingClientRect() : null;
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      if (window === window.top) return;
+      rect = {
+        left: 0,
+        top: 0,
+        width: window.innerWidth || document.documentElement?.clientWidth || 800,
+        height: window.innerHeight || document.documentElement?.clientHeight || 600
+      };
+    }
     if (rect.width <= 0 || rect.height <= 0) return;
 
     const normX = typeof coords.x === 'number' ? coords.x : 0.50;
@@ -194,7 +281,12 @@
     const screenX = (window.screenX || 0) + clientX;
     const screenY = (window.screenY || 0) + clientY;
 
-    const hitTarget = document.elementFromPoint(clientX, clientY) || canvas;
+    const hitTarget =
+      document.elementFromPoint(clientX, clientY) ||
+      canvas ||
+      document.body ||
+      document.documentElement;
+    if (!hitTarget) return;
 
     const commonInit = {
       bubbles: true,
@@ -214,7 +306,7 @@
         new PointerEvent('pointerdown', {
           ...commonInit,
           pointerId: 1,
-          pointerType: 'touch',
+          pointerType: 'mouse',
           isPrimary: true,
           pressure: 0.5
         })
@@ -228,7 +320,7 @@
           new PointerEvent('pointerup', {
             ...upInit,
             pointerId: 1,
-            pointerType: 'touch',
+            pointerType: 'mouse',
             isPrimary: true,
             pressure: 0
           })
@@ -237,9 +329,15 @@
         upTarget.dispatchEvent(new MouseEvent('click', upInit));
       }, 45);
     } catch (_e) {}
+
+    // Also fire a Space pulse so games like Dino Game, Crossy Road, or Subway Surfers
+    // that start or retry on Spacebar respond immediately even if their Play button is off-center.
+    dispatchSyntheticKeyPulse('Space');
   }
 
-  const STALE_PACKET_CUTOFF_MS = 25;
+  // 600ms stale-packet guard (protects against multi-second tab suspension backlogs
+  // while never dropping valid packets across multi-iframe hops + 30/60fps WebGL frames)
+  const STALE_PACKET_CUTOFF_MS = 600;
 
   function processInputPacket(packet) {
     if (!packet || typeof packet !== 'object') return;
@@ -248,20 +346,11 @@
       return;
     }
 
-    // 25ms Stale-Packet Cutoff: if a WebGL GC stall delayed a discrete key pulse or startTap
-    // impulse by more than 25ms after PC arrival, discard it immediately rather than firing a late ghost turn.
-    if (
-      (packet.type === 'key' || packet.type === 'startTap') &&
-      typeof packet.pcRecvTs === 'number' &&
-      Date.now() - packet.pcRecvTs > STALE_PACKET_CUTOFF_MS
-    ) {
-      return;
-    }
-
-    // Forward down to any nested child iframes inside this frame
-    const childFrames = document.querySelectorAll('iframe');
+    // 1. Always forward down to any nested child iframes inside this frame (including Shadow DOMs)
+    const childFrames = getAllChildIframes();
     childFrames.forEach((f) => {
       try {
+        f.focus();
         if (f.contentWindow) {
           f.contentWindow.postMessage(
             { source: 'POKI_TO_PRO_HOST', type: 'INJECT_GAME_INPUT', packet },
@@ -270,6 +359,15 @@
         }
       } catch (_e) {}
     });
+
+    // 2. Discard genuinely stale backlogged impulses (> 600ms old)
+    if (
+      (packet.type === 'key' || packet.type === 'startTap') &&
+      typeof packet.pcRecvTs === 'number' &&
+      Date.now() - packet.pcRecvTs > STALE_PACKET_CUTOFF_MS
+    ) {
+      return;
+    }
 
     if (packet.type === 'key' && packet.key) {
       dispatchSyntheticKeyPulse(packet.key);
