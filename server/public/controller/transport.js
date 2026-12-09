@@ -1,20 +1,73 @@
 /**
- * Poki to Pro — Mobile PWA Controller Transport Layer
+ * Poki to Pro — Mobile PWA Controller Transport Layer (Ultra-Low-Latency Fast Lane)
  * - Room Pairing (?room=XXXX + sessionStorage)
- * - WebRTC P2P RTCDataChannel ({ ordered: false, maxRetransmits: 0 }, iceCandidatePoolSize: 4)
- * - Ultra-compact DataChannel wire format (omitting redundant roomCode/metadata strings)
- * - 350ms Wi-Fi Radio Keep-Alive Heartbeat during active gameplay (2000ms in lobby)
- *   to prevent 100ms+ 802.11 power-save micro-sleep spikes
- * - Exponential Moving Average (EMA: 0.6 prev + 0.4 sample) RTT telemetry smoothing
+ * - WebRTC P2P RTCDataChannel ({ ordered: false, maxRetransmits: 0, binaryType: 'arraybuffer' })
+ * - LAN-First ICE Configuration (iceCandidatePoolSize: 4, bundlePolicy: 'max-bundle', 169.254.x.x filter)
+ * - 2-Byte Binary Wire Protocol (Uint8Array opcodes 0x01..0x16) with zero JSON allocation during gameplay
+ * - 64-Byte Radio Backpressure Guard (drops stale non-release impulses if bufferedAmount > 64)
+ * - 100ms Wi-Fi Radio Keep-Alive Heartbeat during active gameplay (1500ms in lobby)
+ * - 7-Sample Rolling Median (P50) RTT telemetry filter
  */
 (function () {
   const STUN_CONFIG = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    iceCandidatePoolSize: 4
+    iceCandidatePoolSize: 4,
+    bundlePolicy: 'max-bundle'
   };
   const P2P_FALLBACK_TIMEOUT_MS = 2500;
-  const PING_INTERVAL_LOBBY_MS = 2000;
-  const PING_INTERVAL_PLAYING_MS = 350;
+  const PING_INTERVAL_LOBBY_MS = 1500;
+  const PING_INTERVAL_PLAYING_MS = 100;
+  const RELAY_MIN_PING_INTERVAL_MS = 1500;
+  const MAX_BUFFERED_AMOUNT_BYTES = 64;
+  const RTT_WINDOW_SIZE = 7;
+
+  // Binary Wire Protocol Opcodes
+  const OP_PING = 0x01;
+  const OP_PONG = 0x02;
+  const OP_KEY_PULSE = 0x10;
+  const OP_KEY_DOWN = 0x11;
+  const OP_KEY_UP = 0x12;
+  const OP_RELEASE_ALL = 0x13;
+  const OP_START_TAP = 0x14;
+  const OP_LOBBY_NAV = 0x15;
+  const OP_COMMAND = 0x16;
+
+  // Shared Key ID Table (1..7)
+  const KEY_TO_ID = {
+    ArrowUp: 1,
+    ArrowDown: 2,
+    ArrowLeft: 3,
+    ArrowRight: 4,
+    Space: 5,
+    ' ': 5,
+    Escape: 6,
+    Enter: 7
+  };
+
+  // Lobby Nav ID Table (1..5)
+  const NAV_TO_ID = {
+    UP: 1,
+    DOWN: 2,
+    LEFT: 3,
+    RIGHT: 4,
+    OK: 5
+  };
+
+  // Command ID Table (1..3)
+  const CMD_TO_ID = {
+    PAUSE: 1,
+    MUTE: 2,
+    HOME: 3
+  };
+
+  function isLinkLocalCandidate(candidateObjOrStr) {
+    if (!candidateObjOrStr) return false;
+    const str =
+      typeof candidateObjOrStr === 'string'
+        ? candidateObjOrStr
+        : candidateObjOrStr.candidate || '';
+    return /\b169\.254\.\d+\.\d+\b/.test(str);
+  }
 
   function extractInitialRoomCode() {
     try {
@@ -77,7 +130,17 @@
       this.isDemoMode = false;
       this.transportMode = 'connecting'; // 'p2p' | 'relay' | 'connecting'
       this.rttMs = null;
+      this.rttSamples = [];
       this.seqCounter = 0;
+
+      // Pre-allocated binary ping ring buffer & scratch frames (zero GC pressure)
+      this.pingSeqByte = 0;
+      this.pingTimestamps = new Float64Array(256);
+      this.pingFrame = new Uint8Array(2);
+      this.pingFrame[0] = OP_PING;
+      this.pongFrame = new Uint8Array(2);
+      this.pongFrame[0] = OP_PONG;
+      this.lastRelayPingTs = 0;
 
       this.state = {
         mode: 'lobby', // 'lobby' | 'playing'
@@ -100,13 +163,18 @@
       this._startPingLoop(PING_INTERVAL_LOBBY_MS);
     }
 
+    /**
+     * Rolling Median (P50) over the last 7 RTT samples so single-frame browser
+     * WebGL shader or GC pauses never cause erratic HUD spikes.
+     */
     _recordRttSample(sampleMs) {
       const clamped = Math.max(1, Math.round(sampleMs));
-      if (typeof this.rttMs === 'number') {
-        this.rttMs = Math.max(1, Math.round(this.rttMs * 0.6 + clamped * 0.4));
-      } else {
-        this.rttMs = clamped;
+      this.rttSamples.push(clamped);
+      if (this.rttSamples.length > RTT_WINDOW_SIZE) {
+        this.rttSamples.shift();
       }
+      const sorted = this.rttSamples.slice().sort((a, b) => a - b);
+      this.rttMs = sorted[Math.floor(sorted.length / 2)];
       return this.rttMs;
     }
 
@@ -156,7 +224,6 @@
           this._applyRemoteState(payload.state);
         }
 
-        // Start 2.5s timer for WebRTC P2P; if DataChannel isn't open within 2.5s, use Relay
         this._armFallbackTimer();
         this._sendPing();
       });
@@ -189,7 +256,6 @@
         this._applyRemoteState(payload);
       });
 
-      // Echo relay:ping if received from host
       this.socket.on('relay:ping', (payload = {}) => {
         this.socket.emit('relay:pong', payload);
       });
@@ -197,9 +263,9 @@
       this.socket.on('relay:pong', (payload = {}) => {
         if (payload && typeof payload.t0 === 'number') {
           const sample = Math.max(1, Math.round(performance.now() - payload.t0));
-          const smoothed = this._recordRttSample(sample);
+          const median = this._recordRttSample(sample);
           if (this.transportMode !== 'p2p') {
-            this._setTransportMode('relay', smoothed);
+            this._setTransportMode('relay', median);
           } else {
             this._emitTelemetry();
           }
@@ -211,10 +277,10 @@
         await this._handleWebRTCOffer(payload);
       });
 
-      // WebRTC Signaling: ICE Candidate from Host PC
+      // WebRTC Signaling: ICE Candidate from Host PC (filtering out 169.254.x.x link-local)
       this.socket.on('webrtc:ice', async (payload = {}) => {
         const candidate = payload.candidate || payload.ice;
-        if (!candidate) return;
+        if (!candidate || isLinkLocalCandidate(candidate)) return;
         if (this.pc && this.pc.remoteDescription && this.pc.remoteDescription.type) {
           try {
             await this.pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -275,6 +341,7 @@
       this.isDemoMode = true;
       this.isPaired = true;
       this.roomCode = 'DEMO';
+      this.rttSamples = [3];
       this.rttMs = 3;
       this._setTransportMode('p2p', 3);
 
@@ -324,7 +391,12 @@
         this.pendingIceCandidates = [];
 
         pc.onicecandidate = (event) => {
-          if (event.candidate && this.socket && this.roomCode) {
+          if (
+            event.candidate &&
+            !isLinkLocalCandidate(event.candidate) &&
+            this.socket &&
+            this.roomCode
+          ) {
             this.socket.emit('webrtc:ice', {
               roomCode: this.roomCode,
               candidate: event.candidate
@@ -342,9 +414,11 @@
 
         pc.ondatachannel = (event) => {
           const channel = event.channel;
+          channel.binaryType = 'arraybuffer';
           this.dataChannel = channel;
 
           channel.onopen = () => {
+            channel.binaryType = 'arraybuffer';
             if (this.fallbackTimer) {
               clearTimeout(this.fallbackTimer);
               this.fallbackTimer = null;
@@ -375,9 +449,9 @@
 
         await pc.setRemoteDescription(new RTCSessionDescription(offerDesc));
 
-        // Flush any queued ICE candidates
         while (this.pendingIceCandidates.length > 0) {
           const cand = this.pendingIceCandidates.shift();
+          if (isLinkLocalCandidate(cand)) continue;
           try {
             await pc.addIceCandidate(new RTCIceCandidate(cand));
           } catch (_e) {}
@@ -401,17 +475,45 @@
 
     _handleDataChannelMessage(raw) {
       try {
+        // 1. Fast-Path Binary Frame (ArrayBuffer or Uint8Array)
+        if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+          const bytes =
+            raw instanceof ArrayBuffer
+              ? new Uint8Array(raw)
+              : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+          if (bytes.length === 0) return;
+
+          const opcode = bytes[0];
+          if (opcode === OP_PING && bytes.length >= 2) {
+            this.pongFrame[1] = bytes[1];
+            this._sendBinaryDataChannel(this.pongFrame, true);
+            return;
+          }
+          if (opcode === OP_PONG && bytes.length >= 2) {
+            const seqByte = bytes[1];
+            const t0 = this.pingTimestamps[seqByte];
+            if (t0 > 0) {
+              const sample = Math.max(1, Math.round(performance.now() - t0));
+              const median = this._recordRttSample(sample);
+              this._setTransportMode('p2p', median);
+            }
+            return;
+          }
+          return;
+        }
+
+        // 2. JSON String Path (used only for { type: 'state', ... } sync messages)
         const packet = typeof raw === 'string' ? JSON.parse(raw) : raw;
         if (!packet || typeof packet !== 'object') return;
 
         if (packet.type === 'ping') {
-          this._sendRawDataChannel({ type: 'pong', t0: packet.t0 });
+          this._sendJsonDataChannel({ type: 'pong', t0: packet.t0 });
           return;
         }
         if (packet.type === 'pong' && typeof packet.t0 === 'number') {
           const sample = Math.max(1, Math.round(performance.now() - packet.t0));
-          const smoothed = this._recordRttSample(sample);
-          this._setTransportMode('p2p', smoothed);
+          const median = this._recordRttSample(sample);
+          this._setTransportMode('p2p', median);
           return;
         }
         if (packet.type === 'state' || packet.mode) {
@@ -420,7 +522,26 @@
       } catch (_e) {}
     }
 
-    _sendRawDataChannel(obj) {
+    _sendBinaryDataChannel(uint8Frame, bypassBackpressure = false) {
+      if (!this.dataChannel || this.dataChannel.readyState !== 'open') {
+        return { ok: false, reason: 'closed' };
+      }
+      if (
+        !bypassBackpressure &&
+        typeof this.dataChannel.bufferedAmount === 'number' &&
+        this.dataChannel.bufferedAmount > MAX_BUFFERED_AMOUNT_BYTES
+      ) {
+        return { ok: false, reason: 'backpressure' };
+      }
+      try {
+        this.dataChannel.send(uint8Frame);
+        return { ok: true };
+      } catch (_e) {
+        return { ok: false, reason: 'error' };
+      }
+    }
+
+    _sendJsonDataChannel(obj) {
       if (this.dataChannel && this.dataChannel.readyState === 'open') {
         try {
           this.dataChannel.send(JSON.stringify(obj));
@@ -433,14 +554,72 @@
     }
 
     /**
-     * Sends a controller input packet over ultra-low-latency WebRTC DataChannel
-     * using a compact peer-bound wire payload (omitting roomCode and redundant metadata),
-     * or falls back seamlessly to Socket.IO relay:input.
+     * Encodes a controller input packet into a 1–3 byte Uint8Array binary frame:
+     * - 0x10 Key Pulse: [0x10, keyId]
+     * - 0x11 Key Down:  [0x11, keyId]
+     * - 0x12 Key Up:    [0x12, keyId]
+     * - 0x13 ReleaseAll:[0x13]
+     * - 0x14 StartTap:  [0x14, round(x*255), round(y*255)]
+     * - 0x15 LobbyNav:  [0x15, navId]
+     * - 0x16 Command:   [0x16, cmdId, argByte]
+     */
+    _encodeBinaryInput(packet) {
+      const type = packet.type;
+      if (type === 'key') {
+        const keyId = KEY_TO_ID[packet.key];
+        if (!keyId) return null;
+        return { frame: new Uint8Array([OP_KEY_PULSE, keyId]), bypassBackpressure: false };
+      }
+      if (type === 'keyDown') {
+        const keyId = KEY_TO_ID[packet.key];
+        if (!keyId) return null;
+        return { frame: new Uint8Array([OP_KEY_DOWN, keyId]), bypassBackpressure: false };
+      }
+      if (type === 'keyUp') {
+        const keyId = KEY_TO_ID[packet.key];
+        if (!keyId) return null;
+        // Always allow keyUp through backpressure so keys never stick
+        return { frame: new Uint8Array([OP_KEY_UP, keyId]), bypassBackpressure: true };
+      }
+      if (type === 'releaseAll') {
+        // Always allow releaseAll through backpressure so keys never stick
+        return { frame: new Uint8Array([OP_RELEASE_ALL]), bypassBackpressure: true };
+      }
+      if (type === 'startTap') {
+        const st = packet.startTap || { x: 0.50, y: 0.75 };
+        const xByte = Math.max(0, Math.min(255, Math.round((Number(st.x) || 0.5) * 255)));
+        const yByte = Math.max(0, Math.min(255, Math.round((Number(st.y) || 0.75) * 255)));
+        return {
+          frame: new Uint8Array([OP_START_TAP, xByte, yByte]),
+          bypassBackpressure: false
+        };
+      }
+      if (type === 'nav') {
+        const navId = NAV_TO_ID[String(packet.action || '').toUpperCase()];
+        if (!navId) return null;
+        return { frame: new Uint8Array([OP_LOBBY_NAV, navId]), bypassBackpressure: true };
+      }
+      if (type === 'command') {
+        const cmdId = CMD_TO_ID[String(packet.action || '').toUpperCase()];
+        if (!cmdId) return null;
+        const argByte =
+          typeof packet.muted === 'boolean' ? (packet.muted ? 1 : 0) : 255;
+        return {
+          frame: new Uint8Array([OP_COMMAND, cmdId, argByte]),
+          bypassBackpressure: true
+        };
+      }
+      return null;
+    }
+
+    /**
+     * Sends a controller input packet over the 2-byte binary WebRTC DataChannel fast lane
+     * (with a 64-byte radio backpressure guard on non-release impulses), or falls back
+     * seamlessly to Socket.IO relay:input when the DataChannel is not open.
      */
     sendInput(packet) {
       const seq = ++this.seqCounter;
 
-      // Compact peer-bound payload for WebRTC DataChannel (< 48 bytes)
       const compactPacket = {
         type: packet.type,
         seq
@@ -454,8 +633,28 @@
         return { sent: true, transport: 'demo', packet: compactPacket };
       }
 
-      if (this._sendRawDataChannel(compactPacket)) {
-        return { sent: true, transport: 'p2p', packet: compactPacket };
+      if (this.dataChannel && this.dataChannel.readyState === 'open') {
+        const encoded = this._encodeBinaryInput(compactPacket);
+        if (encoded) {
+          const res = this._sendBinaryDataChannel(
+            encoded.frame,
+            encoded.bypassBackpressure
+          );
+          if (res.ok) {
+            return { sent: true, transport: 'p2p-binary', packet: compactPacket };
+          }
+          if (res.reason === 'backpressure') {
+            // Drop stale non-release impulse immediately when wireless radio buffer > 64B
+            return {
+              sent: false,
+              dropped: 'backpressure',
+              transport: 'p2p-binary',
+              packet: compactPacket
+            };
+          }
+        } else if (this._sendJsonDataChannel(compactPacket)) {
+          return { sent: true, transport: 'p2p', packet: compactPacket };
+        }
       }
 
       if (this.socket && this.socket.connected && this.isPaired && this.roomCode) {
@@ -501,13 +700,23 @@
         return;
       }
 
-      const t0 = Math.round(performance.now());
+      const now = performance.now();
       if (this.dataChannel && this.dataChannel.readyState === 'open') {
-        // Compact ~18-byte P2P Wi-Fi radio keep-alive ping
-        this._sendRawDataChannel({ type: 'ping', t0 });
-      } else if (this.socket && this.socket.connected) {
-        // In relay mode, keep 2s interval feel so we don't spam the WebSocket server
-        this.socket.emit('relay:ping', { roomCode: this.roomCode, t0 });
+        // 2-Byte Binary P2P Wi-Fi Radio Keep-Alive Ping ([0x01, seqByte])
+        const seqByte = (this.pingSeqByte = (this.pingSeqByte + 1) & 0xff);
+        this.pingTimestamps[seqByte] = now;
+        this.pingFrame[1] = seqByte;
+        this._sendBinaryDataChannel(this.pingFrame, true);
+      } else if (
+        this.socket &&
+        this.socket.connected &&
+        now - this.lastRelayPingTs >= RELAY_MIN_PING_INTERVAL_MS
+      ) {
+        this.lastRelayPingTs = now;
+        this.socket.emit('relay:ping', {
+          roomCode: this.roomCode,
+          t0: Math.round(now)
+        });
       }
     }
 
@@ -562,7 +771,7 @@
         game: nextGame
       };
 
-      // Switch between 350ms active Wi-Fi radio keep-alive in 'playing' and 2000ms in 'lobby'
+      // Switch between 100ms active Wi-Fi radio keep-alive in 'playing' and 1500ms in 'lobby'
       this._updatePingCadenceForMode(nextMode);
 
       this.onStateChange(this.state);

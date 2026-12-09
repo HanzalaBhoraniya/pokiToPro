@@ -233,10 +233,22 @@
     } catch (_e) {}
   }
 
+  const STALE_PACKET_CUTOFF_MS = 25;
+
   function processInputPacket(packet) {
     if (!packet || typeof packet !== 'object') return;
 
     if (isDuplicatePacket(packet)) {
+      return;
+    }
+
+    // 25ms Stale-Packet Cutoff: if a WebGL GC stall delayed a discrete key pulse or startTap
+    // impulse by more than 25ms after PC arrival, discard it immediately rather than firing a late ghost turn.
+    if (
+      (packet.type === 'key' || packet.type === 'startTap') &&
+      typeof packet.pcRecvTs === 'number' &&
+      Date.now() - packet.pcRecvTs > STALE_PACKET_CUTOFF_MS
+    ) {
       return;
     }
 
@@ -266,7 +278,32 @@
     }
   }
 
-  // 1. Direct message from background.js (all_frames)
+  // 1. Direct Persistent chrome.runtime.Port Fast Lane ('poki-frame-fast')
+  let fastPort = null;
+
+  function connectFrameFastPort() {
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.connect) {
+      return;
+    }
+    try {
+      fastPort = chrome.runtime.connect({ name: 'poki-frame-fast' });
+      fastPort.onMessage.addListener((msg) => {
+        if (msg && msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
+          processInputPacket(msg.packet);
+        }
+      });
+      fastPort.onDisconnect.addListener(() => {
+        fastPort = null;
+        setTimeout(connectFrameFastPort, 300);
+      });
+    } catch (_e) {
+      fastPort = null;
+    }
+  }
+
+  connectFrameFastPort();
+
+  // 2. Fallback message listener from background.js (all_frames)
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
@@ -275,7 +312,7 @@
     });
   }
 
-  // 2. PostMessage relay from parent frame
+  // 3. PostMessage relay from parent frame
   window.addEventListener('message', (event) => {
     const data = event.data;
     if (data && data.source === 'POKI_TO_PRO_HOST' && data.type === 'INJECT_GAME_INPUT') {

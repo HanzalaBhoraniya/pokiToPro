@@ -13,6 +13,88 @@ let consoleModeEnabled = true;
 let creatingOffscreenPromise = null;
 let bgSeqCounter = 0;
 
+// Persistent Fast-Lane Ports (offscreenPort <-> background <-> lockedFramePort)
+let offscreenPort = null;
+let lockedFramePort = null;
+const activeFramePorts = new Set();
+
+function syncLockedFramePortReference() {
+  lockedFramePort = null;
+  for (const port of activeFramePorts) {
+    if (lockedTabId !== null && port._tabId === lockedTabId) {
+      lockedFramePort = port;
+    }
+  }
+}
+
+/**
+ * Pipes a gameplay input message directly in memory over active 'poki-frame-fast'
+ * Port(s) for targetTabId, falling back to chrome.tabs.sendMessage only if no
+ * frame port is connected yet.
+ */
+function postFastGameInput(targetTabId, messageObj) {
+  if (targetTabId === null) return;
+
+  let deliveredViaPort = false;
+  for (const port of activeFramePorts) {
+    if (port._tabId === targetTabId) {
+      try {
+        port.postMessage(messageObj);
+        deliveredViaPort = true;
+      } catch (_e) {
+        activeFramePorts.delete(port);
+      }
+    }
+  }
+
+  if (!deliveredViaPort && lockedFramePort && lockedFramePort._tabId === targetTabId) {
+    try {
+      lockedFramePort.postMessage(messageObj);
+      deliveredViaPort = true;
+    } catch (_e) {
+      lockedFramePort = null;
+    }
+  }
+
+  if (!deliveredViaPort) {
+    chrome.tabs.sendMessage(targetTabId, messageObj).catch(() => {});
+  }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (!port) return;
+
+  if (port.name === 'poki-offscreen-fast') {
+    offscreenPort = port;
+    port.onMessage.addListener((msg) => {
+      if (msg && msg.type === 'CONTROLLER_INPUT' && msg.packet) {
+        handleControllerInputPacket(msg.packet);
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      if (offscreenPort === port) {
+        offscreenPort = null;
+      }
+    });
+    return;
+  }
+
+  if (port.name === 'poki-frame-fast') {
+    const tabId = port.sender && port.sender.tab ? port.sender.tab.id : null;
+    port._tabId = tabId;
+    activeFramePorts.add(port);
+    if (tabId !== null && (lockedTabId === null || tabId === lockedTabId)) {
+      lockedFramePort = port;
+    }
+    port.onDisconnect.addListener(() => {
+      activeFramePorts.delete(port);
+      if (lockedFramePort === port) {
+        syncLockedFramePortReference();
+      }
+    });
+  }
+});
+
 // Cached telemetry & room state from offscreen document (persisted in chrome.storage.session)
 let hostSessionState = {
   roomCode: '----',
@@ -44,6 +126,7 @@ async function restoreSessionState() {
     const data = await sessionStore.get(['lockedTabId', 'hostSessionState']);
     if (typeof data.lockedTabId === 'number') {
       lockedTabId = data.lockedTabId;
+      syncLockedFramePortReference();
     }
     if (data.hostSessionState && typeof data.hostSessionState === 'object') {
       hostSessionState = {
@@ -148,7 +231,6 @@ async function ensureOffscreenDocument() {
         documentUrls: [offscreenFullUrl]
       });
       if (existingContexts.length > 0) {
-        // Offscreen document survived SW restart — request fresh telemetry immediately
         chrome.runtime
           .sendMessage({
             target: 'offscreen',
@@ -164,8 +246,6 @@ async function ensureOffscreenDocument() {
       return;
     }
 
-    // Include 'BLOBS' alongside 'WEB_RTC' so Chromium does not terminate the offscreen
-    // document after the 30-second WEB_RTC-only lifetime limit.
     creatingOffscreenPromise = chrome.offscreen.createDocument({
       url: OFFSCREEN_URL,
       reasons: ['WEB_RTC', 'BLOBS'],
@@ -221,7 +301,6 @@ chrome.action.onClicked.addListener(async (tab) => {
     updateToolbarBadge();
     await ensureOffscreenDocument();
 
-    // If an existing locked poki.com tab is already open, focus it instead of hijacking the session
     if (lockedTabId !== null) {
       try {
         const existingLocked = await chrome.tabs.get(lockedTabId);
@@ -237,12 +316,12 @@ chrome.action.onClicked.addListener(async (tab) => {
       }
     }
 
-    // Also check if any open poki.com tab exists before creating a new one
     const pokiTabs = await chrome.tabs.query({
       url: ['https://poki.com/*', 'https://*.poki.com/*']
     });
     if (pokiTabs.length > 0) {
       lockedTabId = pokiTabs[0].id;
+      syncLockedFramePortReference();
       await persistSessionState();
       await chrome.tabs.update(pokiTabs[0].id, { active: true });
       if (pokiTabs[0].windowId) {
@@ -253,6 +332,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 
     const newTab = await chrome.tabs.create({ url: 'https://poki.com/' });
     lockedTabId = newTab.id;
+    syncLockedFramePortReference();
     await persistSessionState();
     return;
   }
@@ -264,6 +344,7 @@ chrome.action.onClicked.addListener(async (tab) => {
 
   if (consoleModeEnabled) {
     lockedTabId = tab.id;
+    syncLockedFramePortReference();
     await persistSessionState();
     await ensureOffscreenDocument();
   } else {
@@ -283,6 +364,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await initReadyPromise;
   if (tabId === lockedTabId) {
     lockedTabId = null;
+    syncLockedFramePortReference();
     hostSessionState.tvFullscreenActive = false;
     updateOffscreenState({ mode: 'lobby', game: null });
     await persistSessionState();
@@ -291,12 +373,11 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 function sendReleaseAllToLockedTab(tabId = lockedTabId) {
   if (tabId === null) return;
-  chrome.tabs
-    .sendMessage(tabId, {
-      type: 'INJECT_GAME_INPUT',
-      packet: { type: 'releaseAll', seq: ++bgSeqCounter, ts: Date.now() }
-    })
-    .catch(() => {});
+  const now = Date.now();
+  postFastGameInput(tabId, {
+    type: 'INJECT_GAME_INPUT',
+    packet: { type: 'releaseAll', seq: ++bgSeqCounter, ts: now, pcRecvTs: now }
+  });
 }
 
 // Detect navigation between Poki Lobby, Playing stage, or leaving Poki on the locked tab
@@ -312,9 +393,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     const currentUrl = changeInfo.url || tab.url || '';
     if (!currentUrl) return;
 
-    // Bug #8 fix: Release Single-Tab Lock if the locked tab navigated away from poki.com
     if (!isPokiUrl(currentUrl)) {
       lockedTabId = null;
+      syncLockedFramePortReference();
       updateOffscreenState({ mode: 'lobby', game: null });
       await persistSessionState();
       return;
@@ -325,7 +406,6 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       hostSessionState.lobbyUrl = currentUrl;
     }
 
-    // Re-assert window fullscreen if TV Fullscreen mode is active
     if (hostSessionState.tvFullscreenActive && typeof tab.windowId === 'number') {
       chrome.windows.update(tab.windowId, { state: 'fullscreen' }).catch(() => {});
     }
@@ -364,9 +444,9 @@ function updateOffscreenState(partialState) {
     .catch(() => {});
 }
 
-// Shared helper to acquire/reassign Single-Tab Lock and sync state (Bug #7 fix)
 function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
   lockedTabId = senderTabId;
+  syncLockedFramePortReference();
   const effectiveUrl = (senderTab && senderTab.url) || msgUrl || '';
   const inGame = isPokiGameUrl(effectiveUrl);
   if (!inGame && isPokiUrl(effectiveUrl)) {
@@ -404,13 +484,11 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
 
-  // Keepalive ping from offscreen.js to keep Service Worker & offscreen active
   if (msg.type === 'OFFSCREEN_KEEPALIVE') {
     sendResponse({ ok: true });
     return false;
   }
 
-  // Content script requesting persistent OS-level TV Window Fullscreen
   if (msg.type === 'ENTER_TV_FULLSCREEN') {
     initReadyPromise.then(async () => {
       const targetTabId = (sender.tab && sender.tab.id) || lockedTabId;
@@ -434,7 +512,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
 
-      // Check if previous lockedTabId still exists on poki.com
       chrome.tabs.get(lockedTabId, (existingTab) => {
         if (chrome.runtime.lastError || !existingTab || !isPokiUrl(existingTab.url)) {
           sendResponse(activateLockedTabSession(senderTabId, sender.tab, msg.url));
@@ -503,6 +580,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const targetTabId = lockedTabId || (sender.tab && sender.tab.id);
       if (game && game.url && targetTabId) {
         lockedTabId = targetTabId;
+        syncLockedFramePortReference();
         hostSessionState.mode = 'playing';
         hostSessionState.game = game;
         updateOffscreenState({
@@ -517,7 +595,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  // E. Phone controller input packet arriving from Offscreen document
+  // E. Phone controller input packet arriving via fallback sendMessage
   if (msg.type === 'CONTROLLER_INPUT') {
     initReadyPromise.then(() => {
       const packet = msg.packet || {};
@@ -530,10 +608,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // ----------------------------------------------------------------------------
-// 6. Routing Controller Inputs to Locked Tab
+// 6. Routing Controller Inputs to Locked Tab (In-Memory Port Fast Lane)
 // ----------------------------------------------------------------------------
 async function handleControllerInputPacket(packet) {
-  // Bug #6 fix: Do not route controller inputs or commands when Console Mode is OFF
   if (!consoleModeEnabled) return;
 
   if (lockedTabId === null) {
@@ -542,6 +619,7 @@ async function handleControllerInputPacket(packet) {
     });
     if (tabs.length > 0) {
       lockedTabId = tabs[0].id;
+      syncLockedFramePortReference();
       await persistSessionState();
     } else {
       return;
@@ -578,17 +656,17 @@ async function handleControllerInputPacket(packet) {
 
     if (action === 'PAUSE') {
       sendReleaseAllToLockedTab(lockedTabId);
-      chrome.tabs
-        .sendMessage(lockedTabId, {
-          type: 'INJECT_GAME_INPUT',
-          packet: {
-            type: 'key',
-            key: 'Escape',
-            seq: ++bgSeqCounter,
-            ts: Date.now()
-          }
-        })
-        .catch(() => {});
+      const now = Date.now();
+      postFastGameInput(lockedTabId, {
+        type: 'INJECT_GAME_INPUT',
+        packet: {
+          type: 'key',
+          key: 'Escape',
+          seq: ++bgSeqCounter,
+          ts: now,
+          pcRecvTs: packet.pcRecvTs || now
+        }
+      });
       return;
     }
   }
@@ -604,7 +682,7 @@ async function handleControllerInputPacket(packet) {
     return;
   }
 
-  // 3. In-Game Swipe Keys, Continuous Hold Keys (keyDown / keyUp / releaseAll) & Calibrated startTap Clicks
+  // 3. In-Game Fast-Lane Packets (key, keyDown, keyUp, releaseAll, startTap)
   if (
     packet.type === 'key' ||
     packet.type === 'keyDown' ||
@@ -615,15 +693,14 @@ async function handleControllerInputPacket(packet) {
     const enrichedPacket = {
       ...packet,
       seq: packet.seq || ++bgSeqCounter,
+      pcRecvTs: typeof packet.pcRecvTs === 'number' ? packet.pcRecvTs : Date.now(),
       startTap:
         packet.startTap ||
         hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }
     };
-    chrome.tabs
-      .sendMessage(lockedTabId, {
-        type: 'INJECT_GAME_INPUT',
-        packet: enrichedPacket
-      })
-      .catch(() => {});
+    postFastGameInput(lockedTabId, {
+      type: 'INJECT_GAME_INPUT',
+      packet: enrichedPacket
+    });
   }
 }
