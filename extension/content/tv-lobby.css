@@ -388,7 +388,10 @@ html[data-poki-pro-mode="stage"] [class*="Menu"],
 html[data-poki-pro-mode="stage"] [class*="Nav"],
 html[data-poki-pro-mode="stage"] [class*="Breadcrumb"],
 html[data-poki-pro-mode="stage"] [class*="Summary"],
-html[data-poki-pro-mode="stage"] [class*="Ad"] {
+html[data-poki-pro-mode="stage"] [id*="google_ads"],
+html[data-poki-pro-mode="stage"] [class*="AdContainer"],
+html[data-poki-pro-mode="stage"] [class*="ad-container"],
+html[data-poki-pro-mode="stage"] [class*="Advertisement"] {
   display: none !important;
 }
 

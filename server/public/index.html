@@ -227,6 +227,15 @@
         })
         .catch(() => {});
 
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
       fetch('/games.json')
         .then((r) => r.json())
         .then((games) => {
@@ -234,13 +243,16 @@
           grid.innerHTML = games
             .map((g) => {
               const badge = g.controllerType === 'swipe-4way' ? 'SWIPE' : g.controllerType === 'gyro-steer' ? 'GYRO' : 'D-PAD';
+              const safeTitle = escapeHtml(g.title);
+              const safeThumb = escapeHtml(g.thumbnail);
+              const safeBadge = escapeHtml(badge);
               return `
                 <div class="game-tile">
-                  <img src="${g.thumbnail}" alt="${g.title}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+                  <img src="${safeThumb}" alt="${safeTitle}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
                   <div class="game-tile-scrim"></div>
                   <div class="game-tile-footer">
-                    <span class="game-tile-title">${g.title}</span>
-                    <span class="game-tile-badge">${badge}</span>
+                    <span class="game-tile-title">${safeTitle}</span>
+                    <span class="game-tile-badge">${safeBadge}</span>
                   </div>
                 </div>
               `;

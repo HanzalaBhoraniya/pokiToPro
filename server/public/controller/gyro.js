@@ -124,7 +124,7 @@
     }
 
     _processTilt(rawDeg) {
-      let delta = rawDeg - this.zeroOffsetDeg;
+      let delta = ((((rawDeg - this.zeroOffsetDeg) + 180) % 360) + 360) % 360 - 180;
       const clampLim = Math.max(45, this.maxSteerDeg * 1.5);
       if (delta > clampLim) delta = clampLim;
       if (delta < -clampLim) delta = -clampLim;

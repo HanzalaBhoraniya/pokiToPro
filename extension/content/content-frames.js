@@ -2,9 +2,12 @@
  * Poki to Pro — Cross-Origin Game Canvas Input Injector (content-frames.js)
  * Injected with "all_frames": true across poki.com and *.poki-cdn.com iframes.
  * - Locates and focuses the largest visible <canvas> element
- * - Supports discrete 45ms key pulses (type: 'key'), continuous hold-key injection
- *   (type: 'keyDown' / 'keyUp' tracked in heldKeys Set), and instant cleanup (type: 'releaseAll')
- * - Dispatches normalized PointerEvent & MouseEvent tap sequences at startTap: { x: 0.50, y: 0.75 }
+ * - Deduplicates dual-channel delivery using monotonic seq + composite packet key
+ *   (never dropping distinct same-millisecond inputs)
+ * - Dispatches KeyboardEvent on a single primary target with natural DOM bubbling
+ * - Supports discrete 45ms key pulses (respecting heldKeys), continuous hold-key injection
+ *   (keyDown / keyUp tracked in heldKeys Set), and instant cleanup (releaseAll)
+ * - Dispatches calibrated PointerEvent & MouseEvent tap sequences via document.elementFromPoint
  */
 (function () {
   const KEY_MAP = {
@@ -20,7 +23,28 @@
 
   // Track currently held keys so we avoid duplicate keydown spam and can releaseAll cleanly
   const heldKeys = new Set();
-  let lastProcessedTimestamp = 0;
+
+  // Bounded composite deduplication cache so dual delivery (chrome.runtime.onMessage + postMessage)
+  // is deduplicated without ever dropping two distinct packets emitted in the same millisecond
+  const processedPacketSignatures = new Set();
+  const signatureQueue = [];
+  const MAX_SIGNATURE_CACHE = 64;
+
+  function isDuplicatePacket(packet) {
+    // Only deduplicate packets that carry an explicit seq or timestamp
+    if (!packet.seq && !packet.ts) return false;
+    const sig = `${packet.seq || ''}|${packet.ts || ''}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}`;
+    if (processedPacketSignatures.has(sig)) {
+      return true;
+    }
+    processedPacketSignatures.add(sig);
+    signatureQueue.push(sig);
+    if (signatureQueue.length > MAX_SIGNATURE_CACHE) {
+      const oldest = signatureQueue.shift();
+      processedPacketSignatures.delete(oldest);
+    }
+    return false;
+  }
 
   /**
    * Finds the largest visible <canvas> in this frame.
@@ -54,7 +78,11 @@
     } catch (_e) {}
   }
 
-  function fireKeyEventOnTargets(eventType, rawKey) {
+  /**
+   * Dispatches a KeyboardEvent on a single primary target (canvas || document.body || document)
+   * with bubbles: true so it propagates naturally through canvas -> document -> window once.
+   */
+  function fireKeyEventOnPrimaryTarget(eventType, rawKey) {
     const descriptor = KEY_MAP[rawKey] || {
       key: rawKey,
       code: rawKey,
@@ -67,34 +95,37 @@
       focusGameCanvas(canvas);
     }
 
-    const targets = [canvas, document, window].filter(Boolean);
+    const primaryTarget = canvas || document.body || document.documentElement || document;
 
-    for (const target of targets) {
-      try {
-        const ev = new KeyboardEvent(eventType, {
-          key: descriptor.key,
-          code: descriptor.code,
-          keyCode: descriptor.keyCode,
-          which: descriptor.which,
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          view: window
-        });
-        Object.defineProperty(ev, 'keyCode', { get: () => descriptor.keyCode });
-        Object.defineProperty(ev, 'which', { get: () => descriptor.which });
-        target.dispatchEvent(ev);
-      } catch (_e) {}
-    }
+    try {
+      const ev = new KeyboardEvent(eventType, {
+        key: descriptor.key,
+        code: descriptor.code,
+        keyCode: descriptor.keyCode,
+        which: descriptor.which,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window
+      });
+      Object.defineProperty(ev, 'keyCode', { get: () => descriptor.keyCode });
+      Object.defineProperty(ev, 'which', { get: () => descriptor.which });
+      primaryTarget.dispatchEvent(ev);
+    } catch (_e) {}
   }
 
   /**
-   * 1. Discrete 45ms pulse (keydown -> 45ms -> keyup)
+   * 1. Discrete 45ms pulse (keydown -> 45ms -> keyup), skipping keyup if key is actively held in heldKeys
    */
   function dispatchSyntheticKeyPulse(rawKey) {
-    fireKeyEventOnTargets('keydown', rawKey);
+    if (!rawKey) return;
+    if (!heldKeys.has(rawKey)) {
+      fireKeyEventOnPrimaryTarget('keydown', rawKey);
+    }
     setTimeout(() => {
-      fireKeyEventOnTargets('keyup', rawKey);
+      if (!heldKeys.has(rawKey)) {
+        fireKeyEventOnPrimaryTarget('keyup', rawKey);
+      }
     }, 45);
   }
 
@@ -104,7 +135,7 @@
   function dispatchKeyDownHold(rawKey) {
     if (!rawKey || heldKeys.has(rawKey)) return;
     heldKeys.add(rawKey);
-    fireKeyEventOnTargets('keydown', rawKey);
+    fireKeyEventOnPrimaryTarget('keydown', rawKey);
   }
 
   /**
@@ -113,7 +144,7 @@
   function dispatchKeyUpHold(rawKey) {
     if (!rawKey) return;
     heldKeys.delete(rawKey);
-    fireKeyEventOnTargets('keyup', rawKey);
+    fireKeyEventOnPrimaryTarget('keyup', rawKey);
   }
 
   /**
@@ -121,10 +152,11 @@
    */
   function releaseAllHeldKeys() {
     if (heldKeys.size === 0) return;
-    for (const k of Array.from(heldKeys)) {
-      fireKeyEventOnTargets('keyup', k);
-    }
+    const currentlyHeld = Array.from(heldKeys);
     heldKeys.clear();
+    for (const k of currentlyHeld) {
+      fireKeyEventOnPrimaryTarget('keyup', k);
+    }
   }
 
   // Automatically release any held keys if frame loses visibility or unloads
@@ -136,8 +168,9 @@
   });
 
   /**
-   * Dispatches a calibrated PointerEvent + MouseEvent click sequence on the primary <canvas>
-   * at normalized coordinates startTap: { x: 0.50, y: 0.75 }.
+   * Dispatches a calibrated PointerEvent + MouseEvent click sequence at normalized
+   * coordinates startTap: { x: 0.50, y: 0.75 }, targeting document.elementFromPoint(clientX, clientY)
+   * so both HTML DOM "Play" overlays and WebGL <canvas> buttons receive the tap.
    */
   function dispatchCalibratedStartTap(coords = { x: 0.50, y: 0.75 }) {
     const canvas = getPrimaryGameCanvas();
@@ -152,6 +185,10 @@
 
     const clientX = Math.round(rect.left + rect.width * normX);
     const clientY = Math.round(rect.top + rect.height * normY);
+    const screenX = (window.screenX || 0) + clientX;
+    const screenY = (window.screenY || 0) + clientY;
+
+    const hitTarget = document.elementFromPoint(clientX, clientY) || canvas;
 
     const commonInit = {
       bubbles: true,
@@ -160,14 +197,14 @@
       view: window,
       clientX,
       clientY,
-      screenX: clientX,
-      screenY: clientY,
+      screenX,
+      screenY,
       button: 0,
       buttons: 1
     };
 
     try {
-      canvas.dispatchEvent(
+      hitTarget.dispatchEvent(
         new PointerEvent('pointerdown', {
           ...commonInit,
           pointerId: 1,
@@ -176,11 +213,12 @@
           pressure: 0.5
         })
       );
-      canvas.dispatchEvent(new MouseEvent('mousedown', commonInit));
+      hitTarget.dispatchEvent(new MouseEvent('mousedown', commonInit));
 
       setTimeout(() => {
+        const upTarget = document.elementFromPoint(clientX, clientY) || hitTarget;
         const upInit = { ...commonInit, buttons: 0 };
-        canvas.dispatchEvent(
+        upTarget.dispatchEvent(
           new PointerEvent('pointerup', {
             ...upInit,
             pointerId: 1,
@@ -189,8 +227,8 @@
             pressure: 0
           })
         );
-        canvas.dispatchEvent(new MouseEvent('mouseup', upInit));
-        canvas.dispatchEvent(new MouseEvent('click', upInit));
+        upTarget.dispatchEvent(new MouseEvent('mouseup', upInit));
+        upTarget.dispatchEvent(new MouseEvent('click', upInit));
       }, 45);
     } catch (_e) {}
   }
@@ -198,12 +236,8 @@
   function processInputPacket(packet) {
     if (!packet || typeof packet !== 'object') return;
 
-    // Deduplicate if delivered via both chrome.runtime.onMessage and window.postMessage
-    if (packet.ts && packet.ts === lastProcessedTimestamp) {
+    if (isDuplicatePacket(packet)) {
       return;
-    }
-    if (packet.ts) {
-      lastProcessedTimestamp = packet.ts;
     }
 
     // Forward down to any nested child iframes inside this frame

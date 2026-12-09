@@ -66,6 +66,7 @@
   const pairingError = document.getElementById('pairing-error');
   const btnConnectRoom = document.getElementById('btn-connect-room');
   const btnDemoMode = document.getElementById('btn-demo-mode');
+  const btnCancelPairing = document.getElementById('btn-cancel-pairing');
 
   const pingPills = [
     document.getElementById('lobby-ping-pill'),
@@ -128,7 +129,7 @@
   // --------------------------------------------------------------------------
   // 3. Initialize Transport & Gyro Engine
   // --------------------------------------------------------------------------
-  let activeConfig = {
+  const BASE_ACTIVE_CONFIG = {
     id: 'subway-surfers',
     title: 'SUBWAY SURFERS',
     controllerType: 'swipe-4way',
@@ -146,6 +147,10 @@
       action: 'Space',
       boost: 'Space'
     }
+  };
+  let activeConfig = {
+    ...BASE_ACTIVE_CONFIG,
+    keys: { ...BASE_ACTIVE_CONFIG.keys }
   };
   let isMuted = false;
 
@@ -216,6 +221,10 @@
       lobbyRoomCodeEl.textContent = status.roomCode;
     }
 
+    if (btnCancelPairing) {
+      btnCancelPairing.style.display = status.paired || transport.isPaired ? 'inline-block' : 'none';
+    }
+
     if (status.needsRoomInput && !status.paired) {
       pairingBackdrop.classList.add('is-open');
       pairingError.textContent = status.error || '';
@@ -265,7 +274,7 @@
   function syncUIWithState(state) {
     if (state.game) {
       activeConfig = {
-        ...activeConfig,
+        ...BASE_ACTIVE_CONFIG,
         ...state.game,
         title: (state.game.title || 'SUBWAY SURFERS').toUpperCase(),
         controllerType: state.game.controllerType || 'swipe-4way',
@@ -274,13 +283,12 @@
         holdMode: Boolean(state.game.holdMode),
         deadzoneDeg: Number(state.game.deadzoneDeg) || 5,
         maxSteerDeg: Number(state.game.maxSteerDeg) || 28,
+        startTap: {
+          ...BASE_ACTIVE_CONFIG.startTap,
+          ...(state.game.startTap || {})
+        },
         keys: {
-          up: 'ArrowUp',
-          down: 'ArrowDown',
-          left: 'ArrowLeft',
-          right: 'ArrowRight',
-          action: 'Space',
-          boost: 'Space',
+          ...BASE_ACTIVE_CONFIG.keys,
           ...(state.game.keys || {})
         }
       };
@@ -393,10 +401,22 @@
     });
   }
 
+  if (btnCancelPairing) {
+    btnCancelPairing.addEventListener('click', () => {
+      pulseHaptic(20);
+      roomCodeInput.blur();
+      pairingError.textContent = '';
+      pairingBackdrop.classList.remove('is-open');
+    });
+  }
+
   if (lobbyRoomBadge) {
     lobbyRoomBadge.addEventListener('click', () => {
       pulseHaptic(20);
       roomCodeInput.value = transport.roomCode === 'DEMO' ? '' : transport.roomCode;
+      if (btnCancelPairing) {
+        btnCancelPairing.style.display = transport.isPaired ? 'inline-block' : 'none';
+      }
       pairingBackdrop.classList.add('is-open');
     });
   }
@@ -441,9 +461,14 @@
   // --------------------------------------------------------------------------
   function bindLobbyDpadButton(element, navAction) {
     if (!element) return;
+    let activePtrId = null;
 
     element.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      try {
+        element.setPointerCapture(e.pointerId);
+      } catch (_e) {}
+      activePtrId = e.pointerId;
       requestScreenWakeLock();
       element.classList.add('is-pressed');
       pulseHaptic(25);
@@ -456,10 +481,16 @@
       }
     });
 
-    const clearPress = () => element.classList.remove('is-pressed');
+    const clearPress = (e) => {
+      if (activePtrId !== null && e && e.pointerId !== undefined && e.pointerId !== activePtrId) {
+        return;
+      }
+      activePtrId = null;
+      element.classList.remove('is-pressed');
+    };
     element.addEventListener('pointerup', clearPress);
     element.addEventListener('pointercancel', clearPress);
-    element.addEventListener('pointerleave', clearPress);
+    element.addEventListener('lostpointercapture', clearPress);
   }
 
   bindLobbyDpadButton(document.getElementById('dpad-up'), 'UP');
@@ -473,17 +504,28 @@
   // --------------------------------------------------------------------------
   function bindCommandButton(element, onFire) {
     if (!element) return;
+    let activePtrId = null;
     element.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      try {
+        element.setPointerCapture(e.pointerId);
+      } catch (_e) {}
+      activePtrId = e.pointerId;
       requestScreenWakeLock();
       element.classList.add('is-pressed');
       pulseHaptic(25);
       onFire();
     });
-    const clear = () => element.classList.remove('is-pressed');
+    const clear = (e) => {
+      if (activePtrId !== null && e && e.pointerId !== undefined && e.pointerId !== activePtrId) {
+        return;
+      }
+      activePtrId = null;
+      element.classList.remove('is-pressed');
+    };
     element.addEventListener('pointerup', clear);
     element.addEventListener('pointercancel', clear);
-    element.addEventListener('pointerleave', clear);
+    element.addEventListener('lostpointercapture', clear);
   }
 
   function handlePauseCommand() {
@@ -527,16 +569,26 @@
   bindCommandButton(btnGyroStart, handleStartTapCommand);
 
   /**
-   * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/leave
-   * when holdMode is true (or discrete key when holdMode is false).
+   * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/lostpointercapture
+   * when holdMode is true (or discrete key when holdMode is false), using pointer capture so multi-touch
+   * or slight finger drift never drops an active hold prematurely.
    */
   function bindHoldableKeyButton(element, resolveKeyFn, forceHoldMode = null) {
     if (!element) return;
     let isHolding = false;
     let activeKey = null;
+    let capturedPointerId = null;
 
     element.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (capturedPointerId !== null && capturedPointerId !== e.pointerId) {
+        return;
+      }
+      try {
+        element.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      capturedPointerId = e.pointerId;
+
       requestScreenWakeLock();
       element.classList.add('is-pressed');
       pulseHaptic(25);
@@ -553,7 +605,16 @@
       }
     });
 
-    const releaseKey = () => {
+    const releaseKey = (e) => {
+      if (
+        capturedPointerId !== null &&
+        e &&
+        e.pointerId !== undefined &&
+        e.pointerId !== capturedPointerId
+      ) {
+        return;
+      }
+      capturedPointerId = null;
       element.classList.remove('is-pressed');
       if (isHolding && activeKey) {
         transport.sendInput({ type: 'keyUp', key: activeKey });
@@ -564,7 +625,7 @@
 
     element.addEventListener('pointerup', releaseKey);
     element.addEventListener('pointercancel', releaseKey);
-    element.addEventListener('pointerleave', releaseKey);
+    element.addEventListener('lostpointercapture', releaseKey);
   }
 
   // Action / B and Boost / B support continuous hold (keyDown -> keyUp)
@@ -677,23 +738,34 @@
   const trailPoints = [];
   const chevronBursts = [];
   const ringRipples = [];
+  let arenaRafId = null;
+
+  function scheduleArenaRender() {
+    if (arenaRafId === null) {
+      arenaRafId = requestAnimationFrame(renderArenaCanvas);
+    }
+  }
 
   function addTrailPoint(x, y) {
     trailPoints.push({ x, y, life: 1.0 });
     if (trailPoints.length > 28) {
       trailPoints.shift();
     }
+    scheduleArenaRender();
   }
 
   function spawnChevronBurst(x, y, directionKey) {
     chevronBursts.push({ x, y, dir: directionKey, life: 1.0 });
+    scheduleArenaRender();
   }
 
   function spawnDoubleTapRipple(x, y) {
     ringRipples.push({ x, y, radius: 14, life: 1.0 });
+    scheduleArenaRender();
   }
 
   function renderArenaCanvas() {
+    arenaRafId = null;
     if (ctx && canvasWidth > 0 && canvasHeight > 0) {
       ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
@@ -774,9 +846,11 @@
         if (r.life <= 0) ringRipples.splice(i, 1);
       }
     }
-    requestAnimationFrame(renderArenaCanvas);
+
+    if (trailPoints.length > 0 || chevronBursts.length > 0 || ringRipples.length > 0) {
+      scheduleArenaRender();
+    }
   }
-  requestAnimationFrame(renderArenaCanvas);
 
   function rotateCenterVectorArrow(arrowKey) {
     Object.values(guideArrows).forEach((el) => {

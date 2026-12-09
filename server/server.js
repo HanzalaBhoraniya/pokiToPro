@@ -135,12 +135,17 @@ function generateUniqueRoomCode() {
 
 function normalizeRoomCode(input) {
   if (!input) return '';
-  if (typeof input === 'string') return input.trim().toUpperCase().slice(0, 4);
-  if (typeof input === 'object') {
-    const raw = input.roomCode || input.code || input.room || '';
-    return String(raw).trim().toUpperCase().slice(0, 4);
+  let raw = '';
+  if (typeof input === 'string') {
+    raw = input;
+  } else if (typeof input === 'object') {
+    raw = String(input.roomCode || input.code || input.room || '');
   }
-  return '';
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 4);
 }
 
 io.on('connection', (socket) => {
@@ -164,6 +169,22 @@ io.on('connection', (socket) => {
 
     if (!code) {
       code = generateUniqueRoomCode();
+    }
+
+    // Bug #15 fix: Leave any previous room this host socket was registered in
+    const prevMeta = socketToRoom.get(socket.id);
+    if (prevMeta && prevMeta.code !== code) {
+      socket.leave(`room:${prevMeta.code}`);
+      const prevRoom = rooms.get(prevMeta.code);
+      if (prevRoom && prevRoom.hostSocketId === socket.id) {
+        prevRoom.hostSocketId = null;
+        if (prevRoom.controllerSocketId) {
+          io.to(prevRoom.controllerSocketId).emit('host:disconnected', {
+            roomCode: prevMeta.code,
+            code: prevMeta.code
+          });
+        }
+      }
     }
 
     const existingRoom = rooms.get(code);
@@ -253,6 +274,20 @@ io.on('connection', (socket) => {
       }
     }
 
+    // Bug #14 fix: Evict any previously connected controller from room:${code} before replacing
+    if (room.controllerSocketId && room.controllerSocketId !== socket.id) {
+      const oldControllerId = room.controllerSocketId;
+      const oldSocket = io.sockets.sockets.get(oldControllerId);
+      if (oldSocket) {
+        oldSocket.leave(`room:${code}`);
+        oldSocket.emit('room:error', {
+          ok: false,
+          error: 'Another controller paired with this room.'
+        });
+      }
+      socketToRoom.delete(oldControllerId);
+    }
+
     room.controllerSocketId = socket.id;
     socketToRoom.set(socket.id, { code, role: 'controller' });
     socket.join(`room:${code}`);
@@ -278,81 +313,108 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 3. WebRTC Signaling Handshake Events (Offer, Answer, ICE Candidate)
+  // 3. WebRTC Signaling Handshake Events (Bug #13 fix: strict room membership & role verification)
   socket.on('webrtc:offer', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) return;
-    socket.to(`room:${code}`).emit('webrtc:offer', {
-      ...payload,
-      roomCode: code,
-      from: socket.id
-    });
+    if (!meta || meta.role !== 'host') return;
+    const room = rooms.get(meta.code);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    if (room.controllerSocketId) {
+      io.to(room.controllerSocketId).emit('webrtc:offer', {
+        ...payload,
+        roomCode: meta.code,
+        from: socket.id
+      });
+    }
   });
 
   socket.on('webrtc:answer', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) return;
-    socket.to(`room:${code}`).emit('webrtc:answer', {
-      ...payload,
-      roomCode: code,
-      from: socket.id
-    });
+    if (!meta || meta.role !== 'controller') return;
+    const room = rooms.get(meta.code);
+    if (!room || room.controllerSocketId !== socket.id) return;
+
+    if (room.hostSocketId) {
+      io.to(room.hostSocketId).emit('webrtc:answer', {
+        ...payload,
+        roomCode: meta.code,
+        from: socket.id
+      });
+    }
   });
 
   socket.on('webrtc:ice', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) return;
-    socket.to(`room:${code}`).emit('webrtc:ice', {
-      ...payload,
-      roomCode: code,
-      from: socket.id
-    });
+    if (!meta || !meta.code) return;
+    const room = rooms.get(meta.code);
+    if (!room) return;
+    if (meta.role === 'host' && room.hostSocketId === socket.id && room.controllerSocketId) {
+      io.to(room.controllerSocketId).emit('webrtc:ice', {
+        ...payload,
+        roomCode: meta.code,
+        from: socket.id
+      });
+    } else if (
+      meta.role === 'controller' &&
+      room.controllerSocketId === socket.id &&
+      room.hostSocketId
+    ) {
+      io.to(room.hostSocketId).emit('webrtc:ice', {
+        ...payload,
+        roomCode: meta.code,
+        from: socket.id
+      });
+    }
   });
 
-  // 4. WebSocket Fallback Relay Events (when UDP P2P is blocked or during 2.5s setup)
+  // 4. WebSocket Fallback Relay Events (strictly authenticated by socketToRoom membership)
   socket.on('relay:input', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) return;
-    const room = rooms.get(code);
-    if (room && room.hostSocketId && room.hostSocketId !== socket.id) {
-      io.to(room.hostSocketId).emit('relay:input', payload);
-    } else {
-      socket.to(`room:${code}`).emit('relay:input', payload);
-    }
+    if (!meta || meta.role !== 'controller') return;
+    const room = rooms.get(meta.code);
+    if (!room || room.controllerSocketId !== socket.id || !room.hostSocketId) return;
+    io.to(room.hostSocketId).emit('relay:input', {
+      ...payload,
+      roomCode: meta.code
+    });
   });
 
   socket.on('relay:state', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) return;
-    const room = rooms.get(code);
-    if (room) {
-      room.state = {
-        ...room.state,
-        ...payload
-      };
+    if (!meta || meta.role !== 'host') return;
+    const room = rooms.get(meta.code);
+    if (!room || room.hostSocketId !== socket.id) return;
+
+    const nextGame =
+      'game' in payload ? payload.game : room.state?.game ?? null;
+    room.state = {
+      ...room.state,
+      ...payload,
+      game: nextGame,
+      roomCode: meta.code
+    };
+
+    if (room.controllerSocketId) {
+      io.to(room.controllerSocketId).emit('relay:state', room.state);
     }
-    socket.to(`room:${code}`).emit('relay:state', payload);
   });
 
   socket.on('relay:ping', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) {
+    if (!meta || !meta.code) {
       socket.emit('relay:pong', payload);
       return;
     }
-    const room = rooms.get(code);
-    // If peer is connected in the room, forward relay:ping to peer so peer echoes relay:pong
-    // for true end-to-end RTT; if peer is not present yet, reply directly.
+    const room = rooms.get(meta.code);
+    if (!room) {
+      socket.emit('relay:pong', payload);
+      return;
+    }
     const peerSocketId =
-      meta?.role === 'controller' ? room?.hostSocketId : room?.controllerSocketId;
+      meta.role === 'controller' ? room.hostSocketId : room.controllerSocketId;
     if (peerSocketId) {
-      io.to(peerSocketId).emit('relay:ping', { ...payload, from: socket.id });
+      io.to(peerSocketId).emit('relay:ping', { ...payload, roomCode: meta.code, from: socket.id });
     } else {
       socket.emit('relay:pong', payload);
     }
@@ -360,9 +422,14 @@ io.on('connection', (socket) => {
 
   socket.on('relay:pong', (payload = {}) => {
     const meta = socketToRoom.get(socket.id);
-    const code = normalizeRoomCode(payload) || meta?.code;
-    if (!code) return;
-    socket.to(`room:${code}`).emit('relay:pong', payload);
+    if (!meta || !meta.code) return;
+    const room = rooms.get(meta.code);
+    if (!room) return;
+    const peerSocketId =
+      meta.role === 'controller' ? room.hostSocketId : room.controllerSocketId;
+    if (peerSocketId) {
+      io.to(peerSocketId).emit('relay:pong', { ...payload, roomCode: meta.code });
+    }
   });
 
   // 5. Disconnect handling with grace period for Host navigation/reload

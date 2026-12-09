@@ -1,5 +1,5 @@
 /**
- * Poki to Pro — Persistent MV3 Offscreen Document
+ * Poki to Pro — Persistent MV3 Offscreen Document (offscreen.js)
  * Holds the Socket.IO connection and WebRTC RTCPeerConnection + unordered,
  * zero-retransmit RTCDataChannel ({ ordered: false, maxRetransmits: 0 })
  * so navigating between poki.com Lobby and poki.com/en/g/* never drops the phone.
@@ -28,19 +28,17 @@
   let currentHostState = {
     mode: 'lobby',
     muted: false,
-    game: {
-      id: 'subway-surfers',
-      slug: 'subway-surfers',
-      title: 'Subway Surfers',
-      url: 'https://poki.com/en/g/subway-surfers',
-      controllerType: 'swipe-4way',
-      swipeThresholdPx: 28,
-      doubleTapKey: 'Space',
-      startTap: { x: 0.50, y: 0.75 }
-    }
+    game: null
   };
 
+  function isP2PDataChannelOpen() {
+    return Boolean(dataChannel && dataChannel.readyState === 'open');
+  }
+
   function broadcastTelemetry() {
+    if (isP2PDataChannelOpen()) {
+      transportMode = 'p2p';
+    }
     chrome.runtime
       .sendMessage({
         type: 'OFFSCREEN_TELEMETRY',
@@ -64,7 +62,7 @@
 
   function syncStateToController() {
     // 1. Send over WebRTC DataChannel if open
-    if (dataChannel && dataChannel.readyState === 'open') {
+    if (isP2PDataChannelOpen()) {
       try {
         dataChannel.send(
           JSON.stringify({
@@ -84,14 +82,23 @@
     }
   }
 
-  // Listen for state updates from background.js
+  // Listen for state updates & telemetry requests from background.js
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg || msg.target !== 'offscreen') return;
+
+    if (msg.type === 'REQUEST_OFFSCREEN_TELEMETRY') {
+      broadcastTelemetry();
+      return;
+    }
+
     if (msg.type === 'HOST_STATE_SYNC' && msg.state) {
+      // Bug #12 fix: allow game to be explicitly cleared to null
+      const nextGame =
+        'game' in msg.state ? msg.state.game : currentHostState.game;
       currentHostState = {
         ...currentHostState,
         ...msg.state,
-        game: msg.state.game || currentHostState.game
+        game: nextGame
       };
       syncStateToController();
       broadcastTelemetry();
@@ -115,7 +122,7 @@
     });
 
     socket.on('connect', () => {
-      if (!controllerConnected) {
+      if (!controllerConnected && !isP2PDataChannelOpen()) {
         transportMode = 'ready';
       }
       // Request or reclaim our 4-letter Room Code
@@ -128,8 +135,14 @@
         (res = {}) => {
           if (res && res.roomCode) {
             roomCode = res.roomCode;
-            controllerConnected = Boolean(res.controllerConnected);
-            transportMode = controllerConnected ? 'relay' : 'ready';
+            const p2pOpen = isP2PDataChannelOpen();
+            controllerConnected = p2pOpen || Boolean(res.controllerConnected);
+            // Bug #10 fix: Preserve 'p2p' if WebRTC DataChannel is already open
+            transportMode = p2pOpen
+              ? 'p2p'
+              : controllerConnected
+              ? 'relay'
+              : 'ready';
             broadcastTelemetry();
           }
         }
@@ -139,8 +152,11 @@
     socket.on('room:created', (res = {}) => {
       if (res.roomCode) {
         roomCode = res.roomCode;
-        controllerConnected = Boolean(res.controllerConnected);
-        if (!controllerConnected) {
+        const p2pOpen = isP2PDataChannelOpen();
+        controllerConnected = p2pOpen || Boolean(res.controllerConnected);
+        if (p2pOpen) {
+          transportMode = 'p2p';
+        } else if (!controllerConnected) {
           transportMode = 'ready';
         }
         broadcastTelemetry();
@@ -148,7 +164,7 @@
     });
 
     socket.on('disconnect', () => {
-      if (!dataChannel || dataChannel.readyState !== 'open') {
+      if (!isP2PDataChannelOpen()) {
         transportMode = 'waking';
         broadcastTelemetry();
       }
@@ -158,6 +174,18 @@
     socket.on('controller:connected', async () => {
       controllerConnected = true;
       syncStateToController();
+
+      // Bug #22 fix: Do not tear down an active, open WebRTC P2P connection on Socket.IO reconnect
+      if (
+        isP2PDataChannelOpen() &&
+        pc &&
+        (pc.connectionState === 'connected' || pc.iceConnectionState === 'connected')
+      ) {
+        transportMode = 'p2p';
+        broadcastTelemetry();
+        return;
+      }
+
       await startWebRTCOffer();
     });
 
@@ -204,20 +232,18 @@
     // WebSocket Fallback Input Relay
     socket.on('relay:input', (packet = {}) => {
       controllerConnected = true;
-      if (transportMode !== 'p2p') {
+      if (!isP2PDataChannelOpen()) {
         transportMode = 'relay';
         broadcastTelemetry();
       }
       forwardInputToBackground(packet);
     });
 
-    // Relay Ping/Pong RTT
+    // Relay Ping/Pong RTT (Bug #11 fix: always measure fresh relay RTT when not on P2P)
     socket.on('relay:ping', (payload = {}) => {
       socket.emit('relay:pong', payload);
-      // Measure host-side ping as well if not on P2P
-      if (transportMode !== 'p2p' && rttMs === null) {
-        const t0 = performance.now();
-        socket.emit('relay:ping', { roomCode, t0 });
+      if (!isP2PDataChannelOpen() && roomCode) {
+        socket.emit('relay:ping', { roomCode, t0: performance.now() });
       }
     });
 
@@ -235,9 +261,11 @@
   function armFallbackTimer() {
     if (fallbackTimer) clearTimeout(fallbackTimer);
     fallbackTimer = setTimeout(() => {
-      if (!dataChannel || dataChannel.readyState !== 'open') {
+      if (!isP2PDataChannelOpen()) {
         transportMode = 'relay';
-        if (rttMs === null) rttMs = 18;
+        if (socket && socket.connected && roomCode) {
+          socket.emit('relay:ping', { roomCode, t0: performance.now() });
+        }
         broadcastTelemetry();
       }
     }, P2P_FALLBACK_TIMEOUT_MS);
@@ -264,7 +292,6 @@
         }
         controllerConnected = true;
         transportMode = 'p2p';
-        if (rttMs === null) rttMs = 4;
         broadcastTelemetry();
         syncStateToController();
         sendDataChannelPing();
@@ -277,6 +304,9 @@
       dataChannel.onclose = () => {
         if (controllerConnected) {
           transportMode = 'relay';
+          if (socket && socket.connected && roomCode) {
+            socket.emit('relay:ping', { roomCode, t0: performance.now() });
+          }
           broadcastTelemetry();
         }
       };
@@ -301,7 +331,7 @@
         if (!pc) return;
         const st = pc.connectionState;
         if (st === 'failed' || st === 'disconnected' || st === 'closed') {
-          if (controllerConnected) {
+          if (controllerConnected && !isP2PDataChannelOpen()) {
             transportMode = 'relay';
             broadcastTelemetry();
           }
@@ -331,7 +361,7 @@
       if (!packet || typeof packet !== 'object') return;
 
       if (packet.type === 'ping') {
-        if (dataChannel && dataChannel.readyState === 'open') {
+        if (isP2PDataChannelOpen()) {
           dataChannel.send(JSON.stringify({ type: 'pong', t0: packet.t0 }));
         }
         sendDataChannelPing();
@@ -350,7 +380,7 @@
   }
 
   function sendDataChannelPing() {
-    if (dataChannel && dataChannel.readyState === 'open') {
+    if (isP2PDataChannelOpen()) {
       try {
         dataChannel.send(JSON.stringify({ type: 'ping', t0: performance.now() }));
       } catch (_e) {}
@@ -382,10 +412,12 @@
     .sendMessage({ type: 'OFFSCREEN_READY' })
     .then((res) => {
       if (res && res.state) {
+        const nextGame =
+          'game' in res.state ? res.state.game : currentHostState.game;
         currentHostState = {
           ...currentHostState,
           ...res.state,
-          game: res.state.game || currentHostState.game
+          game: nextGame
         };
       }
     })

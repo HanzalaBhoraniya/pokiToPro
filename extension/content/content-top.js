@@ -25,7 +25,7 @@
 
   // --------------------------------------------------------------------------
   // Self-Contained ISO/IEC 18004 QR Code Matrix Generator (Zero External CDNs)
-  // Supports Version 1 to 6, ECC Level L (Byte Mode) up to 134 chars
+  // Supports Version 1 to 9, ECC Level L (Byte Mode) up to 230 bytes
   // --------------------------------------------------------------------------
   const QRGenerator = (function () {
     // Version capacities (Byte mode, ECC Level L): [totalCodewords, ecCodewordsPerBlock, numBlocks]
@@ -36,9 +36,28 @@
       [70, 15, 1],
       [100, 20, 1],
       [134, 26, 1],
-      [172, 18, 2]
+      [172, 18, 2],
+      [196, 20, 2],
+      [242, 24, 2],
+      [292, 30, 2]
     ];
-    const ALIGNMENT_POS = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34]];
+    const ALIGNMENT_POS = [
+      null,
+      [],
+      [6, 18],
+      [6, 22],
+      [6, 26],
+      [6, 30],
+      [6, 34],
+      [6, 22, 38],
+      [6, 24, 42],
+      [6, 26, 46]
+    ];
+    const VERSION_INFO_BITS = {
+      7: 0x07c94,
+      8: 0x085bc,
+      9: 0x09a99
+    };
 
     const EXP = new Uint8Array(512);
     const LOG = new Uint8Array(256);
@@ -87,9 +106,10 @@
     }
 
     function encodeMatrix(text) {
-      const bytes = new TextEncoder().encode(text);
-      let version = 3;
-      for (let v = 1; v <= 6; v++) {
+      let bytes = new TextEncoder().encode(text);
+      const maxVersion = VERSION_TABLE.length - 1;
+      let version = maxVersion;
+      for (let v = 1; v <= maxVersion; v++) {
         const [totalCw, ecCw, blocks] = VERSION_TABLE[v];
         const dataCapacity = totalCw - ecCw * blocks - 2;
         if (bytes.length <= dataCapacity) {
@@ -100,6 +120,10 @@
 
       const [totalCw, ecCw, blocks] = VERSION_TABLE[version];
       const totalDataCw = totalCw - ecCw * blocks;
+      const maxByteCapacity = totalDataCw - 2;
+      if (bytes.length > maxByteCapacity) {
+        bytes = bytes.slice(0, maxByteCapacity);
+      }
 
       // Build bit stream: 0100 (Byte mode) + 8-bit length + bytes + terminator
       const bits = [];
@@ -113,13 +137,14 @@
       while (bits.length % 8 !== 0) bits.push(0);
 
       const dataCw = new Uint8Array(totalDataCw);
-      for (let i = 0; i < bits.length / 8; i++) {
+      const byteCount = Math.min(Math.floor(bits.length / 8), totalDataCw);
+      for (let i = 0; i < byteCount; i++) {
         let b = 0;
         for (let j = 0; j < 8; j++) b = (b << 1) | bits[i * 8 + j];
         dataCw[i] = b;
       }
       let padToggle = true;
-      for (let i = bits.length / 8; i < totalDataCw; i++) {
+      for (let i = byteCount; i < totalDataCw; i++) {
         dataCw[i] = padToggle ? 0xec : 0x11;
         padToggle = !padToggle;
       }
@@ -205,6 +230,18 @@
       for (let i = 0; i < 8; i++) {
         reserved[8][size - 1 - i] = 1;
         reserved[size - 1 - i][8] = 1;
+      }
+
+      // Version information blocks for version >= 7
+      if (version >= 7 && VERSION_INFO_BITS[version]) {
+        const vBits = VERSION_INFO_BITS[version];
+        for (let i = 0; i < 18; i++) {
+          const bit = (vBits >> i) & 1;
+          const a = Math.floor(i / 3);
+          const b = (i % 3) + size - 11;
+          setModule(b, a, bit, true);
+          setModule(a, b, bit, true);
+        }
       }
 
       // Place data bits in upward/downward 2-column zig-zag
@@ -456,6 +493,15 @@
     }
   }
 
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function renderGameGrid() {
     const gridEl = document.getElementById('p2p-couch-grid');
     if (!gridEl) return;
@@ -468,28 +514,30 @@
     gridEl.innerHTML = gamesCatalog
       .map((game, index) => {
         const isSelected = index === selectedIndex;
-        const badge = controllerBadgeLabel(game.controllerType);
+        const safeTitle = escapeHtml(game.title);
+        const safeThumb = escapeHtml(game.thumbnail);
+        const safeBadge = escapeHtml(controllerBadgeLabel(game.controllerType));
         return `
           <article
             class="p2p-game-card ${isSelected ? 'is-selected' : ''}"
             data-index="${index}"
             role="button"
             tabindex="0"
-            aria-label="${game.title}"
+            aria-label="${safeTitle}"
           >
             <div class="p2p-card-fallback">
-              <div class="p2p-card-fallback-title">${game.title}</div>
+              <div class="p2p-card-fallback-title">${safeTitle}</div>
             </div>
             <img
               class="p2p-card-art"
-              src="${game.thumbnail}"
-              alt="${game.title}"
+              src="${safeThumb}"
+              alt="${safeTitle}"
               referrerpolicy="no-referrer"
             />
             <div class="p2p-card-scrim"></div>
             <div class="p2p-card-footer" style="z-index:3">
-              <span class="p2p-card-title">${game.title}</span>
-              <span class="p2p-card-badge">${badge}</span>
+              <span class="p2p-card-title">${safeTitle}</span>
+              <span class="p2p-card-badge">${safeBadge}</span>
             </div>
           </article>
         `;
@@ -664,7 +712,7 @@
   // --------------------------------------------------------------------------
   // Boot & Register with Background Single-Tab Lock
   // --------------------------------------------------------------------------
-  function bootForCurrentDom() {
+  function bootForCurrentDom(attempt = 0) {
     chrome.runtime.sendMessage(
       {
         type: 'REGISTER_POKI_TAB',
@@ -672,9 +720,14 @@
       },
       (res) => {
         if (chrome.runtime.lastError || !res) {
-          // If background is still waking up, mount UI if Console Mode is enabled
+          // If background is still waking up, mount UI and retry registration with backoff
           if (initialIsStage) mountStageUI();
           else mountLobbyUI();
+          if (attempt < 6) {
+            setTimeout(() => {
+              bootForCurrentDom(attempt + 1);
+            }, 400 * (attempt + 1));
+          }
           return;
         }
 
@@ -683,6 +736,8 @@
           document.documentElement.removeAttribute('data-poki-pro-mode');
           const existingRoot = document.getElementById('poki-pro-tv-root');
           if (existingRoot) existingRoot.remove();
+          const existingPill = document.getElementById('poki-pro-stage-pill');
+          if (existingPill) existingPill.remove();
           return;
         }
 
@@ -695,8 +750,10 @@
 
         if (initialIsStage) {
           mountStageUI();
+          updateStagePill();
         } else {
           mountLobbyUI();
+          renderPairingDock();
         }
       }
     );

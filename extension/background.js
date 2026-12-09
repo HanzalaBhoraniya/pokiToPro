@@ -1,9 +1,9 @@
 /**
  * Poki to Pro — Manifest V3 Background Service Worker
- * - Zero-Popup Toolbar Click: Opens https://poki.com or toggles Console Mode ON/OFF
- * - Single-Tab Lock: Locks phone session to one active poki.com tab (lockedTabId)
- * - Offscreen WebRTC Lifecycle: Ensures offscreen.html stays alive across navigations
- * - Message Hub: Routes WebRTC/Relay inputs (nav, key, startTap, command) to lockedTabId
+ * - Zero-Popup Toolbar Click: Focuses existing locked poki.com tab or opens https://poki.com; toggles Console Mode ON/OFF
+ * - Single-Tab Lock & Persistence: Persists lockedTabId and hostSessionState in chrome.storage.session across MV3 SW restarts
+ * - Offscreen WebRTC Lifecycle: Ensures offscreen.html stays alive across navigations and syncs telemetry on wake
+ * - Message Hub: Routes WebRTC/Relay inputs (nav, key, keyDown, keyUp, releaseAll, startTap, command) when consoleModeEnabled is true
  */
 importScripts('config.js');
 
@@ -11,8 +11,9 @@ const OFFSCREEN_URL = 'offscreen.html';
 let lockedTabId = null;
 let consoleModeEnabled = true;
 let creatingOffscreenPromise = null;
+let bgSeqCounter = 0;
 
-// Cached telemetry & room state from offscreen document
+// Cached telemetry & room state from offscreen document (persisted in chrome.storage.session)
 let hostSessionState = {
   roomCode: '----',
   controllerConnected: false,
@@ -23,12 +24,41 @@ let hostSessionState = {
   game: null
 };
 
+const sessionStore =
+  (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) ||
+  chrome.storage.local;
+
+async function persistSessionState() {
+  try {
+    await sessionStore.set({
+      lockedTabId,
+      hostSessionState
+    });
+  } catch (_e) {}
+}
+
+async function restoreSessionState() {
+  try {
+    const data = await sessionStore.get(['lockedTabId', 'hostSessionState']);
+    if (typeof data.lockedTabId === 'number') {
+      lockedTabId = data.lockedTabId;
+    }
+    if (data.hostSessionState && typeof data.hostSessionState === 'object') {
+      hostSessionState = {
+        ...hostSessionState,
+        ...data.hostSessionState
+      };
+    }
+  } catch (_e) {}
+}
+
 // ----------------------------------------------------------------------------
 // 1. Initialization & Badge State
 // ----------------------------------------------------------------------------
 async function initConsoleState() {
   try {
-    const stored = await chrome.storage.local.get(['consoleModeEnabled', 'cachedGames']);
+    await restoreSessionState();
+    const stored = await chrome.storage.local.get(['consoleModeEnabled']);
     if (typeof stored.consoleModeEnabled === 'boolean') {
       consoleModeEnabled = stored.consoleModeEnabled;
     } else {
@@ -64,13 +94,15 @@ chrome.runtime.onStartup.addListener(() => {
   initConsoleState();
 });
 
-initConsoleState();
+const initReadyPromise = initConsoleState();
 
 // ----------------------------------------------------------------------------
 // 2. Background Live games.json Sync
 // ----------------------------------------------------------------------------
 async function syncLiveGamesCatalog() {
-  const serverUrl = (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) || 'http://localhost:3000';
+  const serverUrl =
+    (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
+    'http://localhost:3000';
   try {
     const res = await fetch(`${serverUrl}/games.json`, { cache: 'no-store' });
     if (res.ok) {
@@ -96,6 +128,13 @@ async function ensureOffscreenDocument() {
         documentUrls: [offscreenFullUrl]
       });
       if (existingContexts.length > 0) {
+        // Offscreen document survived SW restart — request fresh telemetry immediately
+        chrome.runtime
+          .sendMessage({
+            target: 'offscreen',
+            type: 'REQUEST_OFFSCREEN_TELEMETRY'
+          })
+          .catch(() => {});
         return;
       }
     }
@@ -108,13 +147,20 @@ async function ensureOffscreenDocument() {
     creatingOffscreenPromise = chrome.offscreen.createDocument({
       url: OFFSCREEN_URL,
       reasons: ['WEB_RTC'],
-      justification: 'Persistent WebRTC P2P data channel and Socket.IO signaling across Poki.com page navigations'
+      justification:
+        'Persistent WebRTC P2P data channel and Socket.IO signaling across Poki.com page navigations'
     });
     await creatingOffscreenPromise;
   } catch (err) {
-    // Ignore error if offscreen document already exists
     if (!String(err?.message || '').includes('Only a single offscreen')) {
       console.warn('[Background] Offscreen creation warning:', err);
+    } else {
+      chrome.runtime
+        .sendMessage({
+          target: 'offscreen',
+          type: 'REQUEST_OFFSCREEN_TELEMETRY'
+        })
+        .catch(() => {});
     }
   } finally {
     creatingOffscreenPromise = null;
@@ -145,15 +191,47 @@ function isPokiGameUrl(urlStr) {
 }
 
 chrome.action.onClicked.addListener(async (tab) => {
+  await initReadyPromise;
+
   if (!tab || !isPokiUrl(tab.url)) {
-    // Open https://poki.com if user is on another website
     consoleModeEnabled = true;
     await chrome.storage.local.set({ consoleModeEnabled: true });
     updateToolbarBadge();
     await ensureOffscreenDocument();
 
+    // If an existing locked poki.com tab is already open, focus it instead of hijacking the session
+    if (lockedTabId !== null) {
+      try {
+        const existingLocked = await chrome.tabs.get(lockedTabId);
+        if (existingLocked && isPokiUrl(existingLocked.url)) {
+          await chrome.tabs.update(existingLocked.id, { active: true });
+          if (existingLocked.windowId) {
+            await chrome.windows.update(existingLocked.windowId, { focused: true });
+          }
+          return;
+        }
+      } catch (_e) {
+        lockedTabId = null;
+      }
+    }
+
+    // Also check if any open poki.com tab exists before creating a new one
+    const pokiTabs = await chrome.tabs.query({
+      url: ['https://poki.com/*', 'https://*.poki.com/*']
+    });
+    if (pokiTabs.length > 0) {
+      lockedTabId = pokiTabs[0].id;
+      await persistSessionState();
+      await chrome.tabs.update(pokiTabs[0].id, { active: true });
+      if (pokiTabs[0].windowId) {
+        await chrome.windows.update(pokiTabs[0].windowId, { focused: true });
+      }
+      return;
+    }
+
     const newTab = await chrome.tabs.create({ url: 'https://poki.com/' });
     lockedTabId = newTab.id;
+    await persistSessionState();
     return;
   }
 
@@ -164,17 +242,22 @@ chrome.action.onClicked.addListener(async (tab) => {
 
   if (consoleModeEnabled) {
     lockedTabId = tab.id;
+    await persistSessionState();
     await ensureOffscreenDocument();
+  } else {
+    sendReleaseAllToLockedTab(tab.id);
   }
 
   chrome.tabs.reload(tab.id);
 });
 
 // Clean up Single-Tab Lock if the locked tab is closed
-chrome.tabs.onRemoved.addListener((tabId) => {
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await initReadyPromise;
   if (tabId === lockedTabId) {
     lockedTabId = null;
     updateOffscreenState({ mode: 'lobby', game: null });
+    await persistSessionState();
   }
 });
 
@@ -183,30 +266,44 @@ function sendReleaseAllToLockedTab(tabId = lockedTabId) {
   chrome.tabs
     .sendMessage(tabId, {
       type: 'INJECT_GAME_INPUT',
-      packet: { type: 'releaseAll', ts: Date.now() }
+      packet: { type: 'releaseAll', seq: ++bgSeqCounter, ts: Date.now() }
     })
     .catch(() => {});
 }
 
-// Detect navigation between Poki Lobby and Playing stage on the locked tab
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+// Detect navigation between Poki Lobby, Playing stage, or leaving Poki on the locked tab
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  await initReadyPromise;
   if (tabId !== lockedTabId) return;
+
   if (changeInfo.status === 'loading') {
     sendReleaseAllToLockedTab(tabId);
   }
+
   if (changeInfo.url || changeInfo.status === 'complete') {
     const currentUrl = changeInfo.url || tab.url || '';
-    if (!isPokiUrl(currentUrl)) return;
+    if (!currentUrl) return;
+
+    // Bug #8 fix: Release Single-Tab Lock if the locked tab navigated away from poki.com
+    if (!isPokiUrl(currentUrl)) {
+      lockedTabId = null;
+      updateOffscreenState({ mode: 'lobby', game: null });
+      await persistSessionState();
+      return;
+    }
 
     const playing = isPokiGameUrl(currentUrl);
     const nextMode = playing ? 'playing' : 'lobby';
+    const nextGame = playing ? hostSessionState.game : null;
     if (hostSessionState.mode !== nextMode) {
       hostSessionState.mode = nextMode;
+      hostSessionState.game = nextGame;
       updateOffscreenState({
         mode: nextMode,
-        game: hostSessionState.game,
+        game: nextGame,
         muted: Boolean(tab.mutedInfo?.muted)
       });
+      await persistSessionState();
     }
   }
 });
@@ -216,15 +313,49 @@ function updateOffscreenState(partialState) {
     ...hostSessionState,
     ...partialState
   };
-  chrome.runtime.sendMessage({
-    target: 'offscreen',
-    type: 'HOST_STATE_SYNC',
-    state: {
+  persistSessionState();
+  chrome.runtime
+    .sendMessage({
+      target: 'offscreen',
+      type: 'HOST_STATE_SYNC',
+      state: {
+        mode: hostSessionState.mode,
+        muted: hostSessionState.muted,
+        game: hostSessionState.game
+      }
+    })
+    .catch(() => {});
+}
+
+// Shared helper to acquire/reassign Single-Tab Lock and sync state (Bug #7 fix)
+function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
+  lockedTabId = senderTabId;
+  const effectiveUrl = (senderTab && senderTab.url) || msgUrl || '';
+  const inGame = isPokiGameUrl(effectiveUrl);
+  hostSessionState.mode = inGame ? 'playing' : 'lobby';
+  if (!inGame) {
+    hostSessionState.game = null;
+  }
+  hostSessionState.muted = Boolean(senderTab && senderTab.mutedInfo?.muted);
+  persistSessionState();
+
+  ensureOffscreenDocument().then(() => {
+    updateOffscreenState({
       mode: hostSessionState.mode,
       muted: hostSessionState.muted,
       game: hostSessionState.game
-    }
-  }).catch(() => {});
+    });
+  });
+
+  return {
+    allowed: true,
+    consoleModeEnabled,
+    lockedTabId,
+    session: hostSessionState,
+    serverUrl:
+      (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
+      'http://localhost:3000'
+  };
 }
 
 // ----------------------------------------------------------------------------
@@ -235,115 +366,102 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // A. Content script registering & checking Single-Tab Lock
   if (msg.type === 'REGISTER_POKI_TAB') {
-    const senderTabId = sender.tab ? sender.tab.id : null;
-    if (!senderTabId) {
-      sendResponse({ allowed: false, consoleModeEnabled });
-      return false;
-    }
-
-    // Acquire Single-Tab Lock if unlocked or if same tab navigated
-    if (lockedTabId === null || lockedTabId === senderTabId) {
-      lockedTabId = senderTabId;
-      const inGame = isPokiGameUrl(sender.tab.url || msg.url || '');
-      hostSessionState.mode = inGame ? 'playing' : 'lobby';
-      hostSessionState.muted = Boolean(sender.tab.mutedInfo?.muted);
-
-      ensureOffscreenDocument().then(() => {
-        updateOffscreenState({
-          mode: hostSessionState.mode,
-          muted: hostSessionState.muted
-        });
-      });
-
-      sendResponse({
-        allowed: true,
-        consoleModeEnabled,
-        lockedTabId,
-        session: hostSessionState,
-        serverUrl: (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) || 'http://localhost:3000'
-      });
-      return false;
-    }
-
-    // Check if previous lockedTabId still exists on poki.com
-    chrome.tabs.get(lockedTabId, (existingTab) => {
-      if (chrome.runtime.lastError || !existingTab || !isPokiUrl(existingTab.url)) {
-        lockedTabId = senderTabId;
-        ensureOffscreenDocument();
-        sendResponse({
-          allowed: true,
-          consoleModeEnabled,
-          lockedTabId,
-          session: hostSessionState,
-          serverUrl: (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) || 'http://localhost:3000'
-        });
-      } else {
-        // Another poki.com tab holds the Single-Tab Lock
-        sendResponse({
-          allowed: false,
-          reason: 'SINGLE_TAB_LOCKED',
-          consoleModeEnabled,
-          lockedTabId
-        });
+    initReadyPromise.then(() => {
+      const senderTabId = sender.tab ? sender.tab.id : null;
+      if (!senderTabId) {
+        sendResponse({ allowed: false, consoleModeEnabled });
+        return;
       }
+
+      if (lockedTabId === null || lockedTabId === senderTabId) {
+        sendResponse(activateLockedTabSession(senderTabId, sender.tab, msg.url));
+        return;
+      }
+
+      // Check if previous lockedTabId still exists on poki.com
+      chrome.tabs.get(lockedTabId, (existingTab) => {
+        if (chrome.runtime.lastError || !existingTab || !isPokiUrl(existingTab.url)) {
+          sendResponse(activateLockedTabSession(senderTabId, sender.tab, msg.url));
+        } else {
+          sendResponse({
+            allowed: false,
+            reason: 'SINGLE_TAB_LOCKED',
+            consoleModeEnabled,
+            lockedTabId
+          });
+        }
+      });
     });
     return true;
   }
 
   // B. Offscreen document requesting current state on boot
   if (msg.type === 'OFFSCREEN_READY') {
-    sendResponse({
-      serverUrl: (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) || 'http://localhost:3000',
-      state: {
-        mode: hostSessionState.mode,
-        muted: hostSessionState.muted,
-        game: hostSessionState.game
+    initReadyPromise.then(() => {
+      sendResponse({
+        serverUrl:
+          (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
+          'http://localhost:3000',
+        state: {
+          mode: hostSessionState.mode,
+          muted: hostSessionState.muted,
+          game: hostSessionState.game
+        }
+      });
+    });
+    return true;
+  }
+
+  // C. Offscreen document broadcasting connection/room telemetry updates
+  if (msg.type === 'OFFSCREEN_TELEMETRY') {
+    initReadyPromise.then(() => {
+      hostSessionState = {
+        ...hostSessionState,
+        roomCode: msg.roomCode || hostSessionState.roomCode,
+        controllerConnected: Boolean(msg.controllerConnected),
+        transportMode: msg.transportMode || hostSessionState.transportMode,
+        rttMs: typeof msg.rttMs === 'number' ? msg.rttMs : hostSessionState.rttMs
+      };
+      persistSessionState();
+
+      if (lockedTabId !== null) {
+        chrome.tabs
+          .sendMessage(lockedTabId, {
+            type: 'TV_TELEMETRY_UPDATE',
+            session: hostSessionState
+          })
+          .catch(() => {});
       }
     });
     return false;
   }
 
-  // C. Offscreen document broadcasting connection/room telemetry updates
-  if (msg.type === 'OFFSCREEN_TELEMETRY') {
-    hostSessionState = {
-      ...hostSessionState,
-      roomCode: msg.roomCode || hostSessionState.roomCode,
-      controllerConnected: Boolean(msg.controllerConnected),
-      transportMode: msg.transportMode || hostSessionState.transportMode,
-      rttMs: typeof msg.rttMs === 'number' ? msg.rttMs : hostSessionState.rttMs
-    };
-
-    if (lockedTabId !== null) {
-      chrome.tabs.sendMessage(lockedTabId, {
-        type: 'TV_TELEMETRY_UPDATE',
-        session: hostSessionState
-      }).catch(() => {});
-    }
-    return false;
-  }
-
   // D. Content script launching a game from the TV Lobby
   if (msg.type === 'LAUNCH_GAME') {
-    const game = msg.game;
-    const targetTabId = lockedTabId || (sender.tab && sender.tab.id);
-    if (game && game.url && targetTabId) {
-      lockedTabId = targetTabId;
-      hostSessionState.mode = 'playing';
-      hostSessionState.game = game;
-      updateOffscreenState({
-        mode: 'playing',
-        game
-      });
-      chrome.tabs.update(targetTabId, { url: game.url });
-    }
-    sendResponse({ ok: true });
-    return false;
+    initReadyPromise.then(() => {
+      const game = msg.game;
+      const targetTabId = lockedTabId || (sender.tab && sender.tab.id);
+      if (game && game.url && targetTabId) {
+        lockedTabId = targetTabId;
+        hostSessionState.mode = 'playing';
+        hostSessionState.game = game;
+        updateOffscreenState({
+          mode: 'playing',
+          game
+        });
+        chrome.tabs.update(targetTabId, { url: game.url });
+      }
+      sendResponse({ ok: true });
+    });
+    return true;
   }
 
   // E. Phone controller input packet arriving from Offscreen document
   if (msg.type === 'CONTROLLER_INPUT') {
-    const packet = msg.packet || {};
-    handleControllerInputPacket(packet);
+    initReadyPromise.then(() => {
+      const packet = msg.packet || {};
+      handleControllerInputPacket(packet);
+    });
     return false;
   }
 
@@ -354,11 +472,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // 6. Routing Controller Inputs to Locked Tab
 // ----------------------------------------------------------------------------
 async function handleControllerInputPacket(packet) {
+  // Bug #6 fix: Do not route controller inputs or commands when Console Mode is OFF
+  if (!consoleModeEnabled) return;
+
   if (lockedTabId === null) {
-    // Attempt to find an active poki.com tab to lock onto
-    const tabs = await chrome.tabs.query({ url: ['https://poki.com/*', 'https://*.poki.com/*'] });
+    const tabs = await chrome.tabs.query({
+      url: ['https://poki.com/*', 'https://*.poki.com/*']
+    });
     if (tabs.length > 0) {
       lockedTabId = tabs[0].id;
+      await persistSessionState();
     } else {
       return;
     }
@@ -372,7 +495,8 @@ async function handleControllerInputPacket(packet) {
       try {
         const tab = await chrome.tabs.get(lockedTabId);
         const currentMuted = Boolean(tab.mutedInfo?.muted);
-        const nextMuted = typeof packet.muted === 'boolean' ? packet.muted : !currentMuted;
+        const nextMuted =
+          typeof packet.muted === 'boolean' ? packet.muted : !currentMuted;
         await chrome.tabs.update(lockedTabId, { muted: nextMuted });
         hostSessionState.muted = nextMuted;
         updateOffscreenState({ muted: nextMuted });
@@ -383,27 +507,37 @@ async function handleControllerInputPacket(packet) {
     if (action === 'HOME') {
       sendReleaseAllToLockedTab(lockedTabId);
       hostSessionState.mode = 'lobby';
-      updateOffscreenState({ mode: 'lobby' });
+      hostSessionState.game = null;
+      updateOffscreenState({ mode: 'lobby', game: null });
       chrome.tabs.update(lockedTabId, { url: 'https://poki.com/' }).catch(() => {});
       return;
     }
 
     if (action === 'PAUSE') {
       sendReleaseAllToLockedTab(lockedTabId);
-      chrome.tabs.sendMessage(lockedTabId, {
-        type: 'INJECT_GAME_INPUT',
-        packet: { type: 'key', key: 'Escape', ts: Date.now() }
-      }).catch(() => {});
+      chrome.tabs
+        .sendMessage(lockedTabId, {
+          type: 'INJECT_GAME_INPUT',
+          packet: {
+            type: 'key',
+            key: 'Escape',
+            seq: ++bgSeqCounter,
+            ts: Date.now()
+          }
+        })
+        .catch(() => {});
       return;
     }
   }
 
   // 2. Lobby D-Pad Navigation (UP, DOWN, LEFT, RIGHT, OK)
   if (packet.type === 'nav') {
-    chrome.tabs.sendMessage(lockedTabId, {
-      type: 'TV_LOBBY_NAV',
-      action: packet.action
-    }).catch(() => {});
+    chrome.tabs
+      .sendMessage(lockedTabId, {
+        type: 'TV_LOBBY_NAV',
+        action: packet.action
+      })
+      .catch(() => {});
     return;
   }
 
@@ -417,11 +551,16 @@ async function handleControllerInputPacket(packet) {
   ) {
     const enrichedPacket = {
       ...packet,
-      startTap: packet.startTap || hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }
+      seq: packet.seq || ++bgSeqCounter,
+      startTap:
+        packet.startTap ||
+        hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }
     };
-    chrome.tabs.sendMessage(lockedTabId, {
-      type: 'INJECT_GAME_INPUT',
-      packet: enrichedPacket
-    }).catch(() => {});
+    chrome.tabs
+      .sendMessage(lockedTabId, {
+        type: 'INJECT_GAME_INPUT',
+        packet: enrichedPacket
+      })
+      .catch(() => {});
   }
 }

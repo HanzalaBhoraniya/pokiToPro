@@ -36,6 +36,26 @@
     return '';
   }
 
+  const DEFAULT_GAME_CONFIG = {
+    id: 'subway-surfers',
+    title: 'Subway Surfers',
+    controllerType: 'swipe-4way',
+    swipeThresholdPx: 28,
+    doubleTapKey: 'Space',
+    holdMode: false,
+    deadzoneDeg: 5,
+    maxSteerDeg: 28,
+    startTap: { x: 0.50, y: 0.75 },
+    keys: {
+      up: 'ArrowUp',
+      down: 'ArrowDown',
+      left: 'ArrowLeft',
+      right: 'ArrowRight',
+      action: 'Space',
+      boost: 'Space'
+    }
+  };
+
   class ControllerTransport {
     constructor(callbacks = {}) {
       this.onStateChange = callbacks.onStateChange || (() => {});
@@ -47,17 +67,14 @@
       this.isDemoMode = false;
       this.transportMode = 'connecting'; // 'p2p' | 'relay' | 'connecting'
       this.rttMs = null;
+      this.seqCounter = 0;
 
       this.state = {
         mode: 'lobby', // 'lobby' | 'playing'
         muted: false,
         game: {
-          id: 'subway-surfers',
-          title: 'Subway Surfers',
-          controllerType: 'swipe-4way',
-          swipeThresholdPx: 28,
-          doubleTapKey: 'Space',
-          startTap: { x: 0.50, y: 0.75 }
+          ...DEFAULT_GAME_CONFIG,
+          keys: { ...DEFAULT_GAME_CONFIG.keys }
         }
       };
 
@@ -263,8 +280,14 @@
       if (this.fallbackTimer) {
         clearTimeout(this.fallbackTimer);
       }
+      if (this.dataChannel && this.dataChannel.readyState === 'open') {
+        this._setTransportMode('p2p', this.rttMs || 3);
+        return;
+      }
       this.fallbackTimer = setTimeout(() => {
-        if (!this.dataChannel || this.dataChannel.readyState !== 'open') {
+        if (this.dataChannel && this.dataChannel.readyState === 'open') {
+          this._setTransportMode('p2p', this.rttMs || 3);
+        } else {
           this._setTransportMode('relay', this.rttMs || 24);
         }
       }, P2P_FALLBACK_TIMEOUT_MS);
@@ -396,6 +419,7 @@
       const enriched = {
         ...packet,
         roomCode: this.roomCode,
+        seq: ++this.seqCounter,
         ts: Date.now()
       };
 
@@ -407,7 +431,7 @@
         return { sent: true, transport: 'p2p', packet: enriched };
       }
 
-      if (this.socket && this.socket.connected && this.roomCode) {
+      if (this.socket && this.socket.connected && this.isPaired && this.roomCode) {
         this.socket.emit('relay:input', enriched);
         if (this.transportMode === 'connecting') {
           this._setTransportMode('relay', this.rttMs);
@@ -429,6 +453,10 @@
       if (this.isDemoMode) {
         this.rttMs = 3 + Math.floor(Math.random() * 2);
         this._emitTelemetry();
+        return;
+      }
+
+      if (!this.isPaired || !this.roomCode) {
         return;
       }
 
@@ -461,9 +489,29 @@
       const nextMode = nextState.mode === 'playing' ? 'playing' : 'lobby';
       const nextMuted =
         typeof nextState.muted === 'boolean' ? nextState.muted : this.state.muted;
-      const nextGame = nextState.game
-        ? { ...this.state.game, ...nextState.game }
-        : this.state.game;
+
+      let nextGame = this.state.game;
+      if ('game' in nextState) {
+        if (nextState.game && typeof nextState.game === 'object') {
+          nextGame = {
+            ...DEFAULT_GAME_CONFIG,
+            ...nextState.game,
+            startTap: {
+              ...DEFAULT_GAME_CONFIG.startTap,
+              ...(nextState.game.startTap || {})
+            },
+            keys: {
+              ...DEFAULT_GAME_CONFIG.keys,
+              ...(nextState.game.keys || {})
+            }
+          };
+        } else if (nextState.game === null) {
+          nextGame = {
+            ...DEFAULT_GAME_CONFIG,
+            keys: { ...DEFAULT_GAME_CONFIG.keys }
+          };
+        }
+      }
 
       this.state = {
         mode: nextMode,
