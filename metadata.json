@@ -1,0 +1,6 @@
+{
+  "name": "Poki to Pro",
+  "description": "Hands-free Smart TV gaming console extension, WebRTC P2P signaling relay server, and Mobile PWA controller for Poki.com.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

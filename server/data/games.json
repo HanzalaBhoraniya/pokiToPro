@@ -1,0 +1,23 @@
+[
+  {
+    "id": "subway-surfers",
+    "slug": "subway-surfers",
+    "title": "Subway Surfers",
+    "url": "https://poki.com/en/g/subway-surfers",
+    "controllerType": "swipe-4way",
+    "swipeThresholdPx": 28,
+    "doubleTapKey": "Space",
+    "startTap": {
+      "x": 0.50,
+      "y": 0.75
+    },
+    "keys": {
+      "up": "ArrowUp",
+      "down": "ArrowDown",
+      "left": "ArrowLeft",
+      "right": "ArrowRight"
+    },
+    "category": "Endless Runner",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/81a05226-4d7c-41a6-a7c5-086104741289.png"
+  }
+]
