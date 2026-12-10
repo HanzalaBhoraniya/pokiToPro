@@ -268,5 +268,27 @@
     },
     "category": "Troll Platformer",
     "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/level-devil.png"
+  },
+  {
+    "id": "blockheads",
+    "slug": "blockheads",
+    "title": "Blockheads",
+    "url": "https://poki.com/en/g/blockheads",
+    "controllerType": "fps-claw",
+    "menuHint": "LEFT STICK: WASD • RIGHT PAD: 360° AIM • CLAW FIRE & JUMP",
+    "startTap": {
+      "x": 0.50,
+      "y": 0.65
+    },
+    "keys": {
+      "up": "w",
+      "down": "s",
+      "left": "a",
+      "right": "d",
+      "jump": "Space",
+      "reload": "r"
+    },
+    "category": "Tactical FPS Shooter",
+    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/blockheads.png"
   }
 ]

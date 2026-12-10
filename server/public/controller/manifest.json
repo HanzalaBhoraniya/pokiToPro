@@ -6,9 +6,9 @@
   "start_url": "/controller/",
   "scope": "/controller/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#09090B",
-  "theme_color": "#09090B",
+  "orientation": "landscape",
+  "background_color": "#0B0B0F",
+  "theme_color": "#0B0B0F",
   "icons": [
     {
       "src": "/controller/icon.svg",

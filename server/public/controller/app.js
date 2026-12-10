@@ -1,253 +1,251 @@
 /**
- * Poki to Pro — Mobile PWA Controller UI & Multi-Controller Engine (app.js)
- * Supports:
- * - View A: Smart TV Lobby Remote (280px D-Pad + 104px OK / PLAY)
- * - View B1: Portrait Swipe-4Way Arena (Subway Surfers, Temple Run 2, Tomb of the Mask)
- * - View B2: Portrait In-Game Arcade D-Pad with discrete or holdMode keyDown/keyUp (Crossy Road, Stickman Hook, Jetpack Joyride, Neon Challenge Legends)
- * - View B3: Landscape Gyro Racing-Wheel Cockpit (Tunnel Rush — 844x390 2-row layout)
+ * Poki to Pro — 100% Landscape Handheld Console & Trackpad Controller (app.js)
+ * - 100% Landscape Lock (screen.orientation.lock('landscape') + iOS Portrait Rotate Overlay)
+ * - Shared 44px Top Hardware Bar with [ GAMEPAD | TRACKPAD ] Segmented Tab Switcher
+ * - 8 Landscape Gamepad Profiles (matching Stitch Screens 1–8 & 10):
+ *     1. lobby       (35% ◀|▶ | 30% Room + LAUNCH/OK | 35% ▲/▼)
+ *     2. swipe-4way  (36% Left Swipe Pad | 28% PLAY/TAP + Action | 36% Right Swipe Pad)
+ *     3. dpad        (36% ◀|▶ | 28% PLAY/TAP + JUMP | 36% ▲/▼)
+ *     4. steer-2way  (28% START/A | 44% 156px Shaded-Sector Gyro Dial | 28% SELECT/B + 2-Arrow Mode)
+ *     5. one-button  (36% Left TAP/HOLD | 28% PLAY/RETRY | 36% Right TAP/HOLD)
+ *     6. tilt-swipe  (36% SLIDE ▼ | 28% 3-Seg Tilt Bar + RUN/TAP + POWERUP | 36% JUMP ▲)
+ *     7. gyro-racer  (28% TAP/REPLAY + CAM/HORN | 36% Racing Dial | 36% BRAKE + GAS Pedals)
+ *     8. jump-duck   (38% HOLD DUCK ▼ | 24% START/RETRY | 38% TAP/HOLD JUMP ▲)
+ *     9. fps-claw    (360° Touch-Look Aim + WASD Analog Joystick + Index Claw Fire/Jump + Gyro Aim Assist)
+ * - Laptop Trackpad Tab (#view-trackpad — Stitch Screen 9):
+ *     1-finger move (dx, dy), tap-to-click, double-tap-and-hold drag, 2-finger wheel scroll,
+ *     inline SPEED (0.5x–2.5x) slider, LEFT CLICK, HOLD/DRAG latch toggle, ESC/BACK
+ * - Free Fire-Style Custom HUD Editor (#view-hud-editor — Stitch Screen 11):
+ *     Draggable HUD boxes with SIZE (70–150%), OPACITY (30–100%), RESET, and SAVE HUD
  */
 (function () {
   // --------------------------------------------------------------------------
-  // 1. Hardware WakeLock, Orientation Lock & Guarded Haptics
+  // DOM References
   // --------------------------------------------------------------------------
-  let wakeLockSentinel = null;
+  const rotateOverlay = document.getElementById('rotate-landscape-overlay');
+  const btnDismissRotate = document.getElementById('btn-dismiss-rotate');
 
-  async function requestScreenWakeLock() {
-    if (!('wakeLock' in navigator) || wakeLockSentinel) return;
-    try {
-      wakeLockSentinel = await navigator.wakeLock.request('screen');
-      wakeLockSentinel.addEventListener('release', () => {
-        wakeLockSentinel = null;
-      });
-    } catch (_err) {}
-  }
+  // Shared 44px Top Hardware Bar
+  const headerActiveTitle = document.getElementById('header-active-title');
+  const headerModeBadge = document.getElementById('header-mode-badge');
+  const btnSteerModeToggle = document.getElementById('btn-steer-mode-toggle');
+  const btnOpenHudEditor = document.getElementById('btn-open-hud-editor');
+  const btnPortraitIosPerm = document.getElementById('btn-portrait-ios-perm');
+  const demoCycleModeBtn = document.getElementById('demo-cycle-mode-btn');
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      requestScreenWakeLock();
-    }
-  });
+  const tabBtnGamepad = document.getElementById('tab-btn-gamepad');
+  const tabBtnTrackpad = document.getElementById('tab-btn-trackpad');
 
-  function tryLockOrientation(mode) {
-    try {
-      if (window.screen && window.screen.orientation && typeof window.screen.orientation.lock === 'function') {
-        window.screen.orientation.lock(mode).catch(() => {});
-      }
-    } catch (_e) {}
-  }
+  const playingPingPill = document.getElementById('playing-ping-pill');
+  const playingPingText = document.getElementById('playing-ping-text');
+  const btnHwPause = document.getElementById('btn-hw-pause');
+  const btnHwMute = document.getElementById('btn-hw-mute');
+  const btnControllerSettings = document.getElementById('btn-controller-settings');
+  const btnHwHome = document.getElementById('btn-hw-home');
 
-  const HAPTIC_STORAGE_KEY = 'p2p_haptic_ms';
-
-  function loadSavedHapticMs() {
-    try {
-      const raw = localStorage.getItem(HAPTIC_STORAGE_KEY);
-      if (raw !== null && raw !== '') {
-        const parsed = Number(raw);
-        if (parsed === 0 || parsed === 12 || parsed === 30) {
-          return parsed;
-        }
-      }
-    } catch (_e) {}
-    return 30;
-  }
-
-  let currentHapticMs = loadSavedHapticMs();
-
-  function saveHapticMs(ms) {
-    currentHapticMs = ms === 0 ? 0 : ms === 12 ? 12 : 30;
-    try {
-      localStorage.setItem(HAPTIC_STORAGE_KEY, String(currentHapticMs));
-    } catch (_e) {}
-  }
-
-  function pulseHaptic(durationMs = 25) {
-    if (currentHapticMs <= 0) return;
-    const effectiveMs =
-      currentHapticMs === 12
-        ? Math.min(12, durationMs)
-        : Math.max(durationMs, currentHapticMs);
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(effectiveMs);
-      }
-    } catch (_err) {}
-  }
-
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
-  document.addEventListener(
-    'touchmove',
-    (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || (typeof e.target.closest === 'function' && e.target.closest('#ctrl-settings-card')))) {
-        return;
-      }
-      e.preventDefault();
-    },
-    { passive: false }
-  );
-
-  // --------------------------------------------------------------------------
-  // 2. DOM References
-  // --------------------------------------------------------------------------
+  // Views
   const viewLobby = document.getElementById('view-lobby');
   const viewPlaying = document.getElementById('view-playing');
   const viewGyro = document.getElementById('view-gyro');
+  const viewTrackpad = document.getElementById('view-trackpad');
+  const viewHudEditor = document.getElementById('view-hud-editor');
 
-  const pairingBackdrop = document.getElementById('pairing-backdrop');
-  const roomCodeInput = document.getElementById('room-code-input');
-  const pairingError = document.getElementById('pairing-error');
-  const btnConnectRoom = document.getElementById('btn-connect-room');
-  const btnDemoMode = document.getElementById('btn-demo-mode');
-  const btnCancelPairing = document.getElementById('btn-cancel-pairing');
-
-  const pingPills = [
-    document.getElementById('lobby-ping-pill'),
-    document.getElementById('playing-ping-pill'),
-    document.getElementById('gyro-ping-pill')
-  ];
-  const pingTexts = [
-    document.getElementById('lobby-ping-text'),
-    document.getElementById('playing-ping-text'),
-    document.getElementById('gyro-ping-text')
-  ];
-  const lobbyRoomCodeEl = document.getElementById('lobby-room-code');
+  // View 1: TV Lobby Remote
   const lobbyRoomBadge = document.getElementById('lobby-room-badge');
+  const lobbyRoomCodeEl = document.getElementById('lobby-room-code');
+  const lastInputReadout = document.getElementById('last-input-readout');
+  const dpadUp = document.getElementById('dpad-up');
+  const dpadDown = document.getElementById('dpad-down');
+  const dpadLeft = document.getElementById('dpad-left');
+  const dpadRight = document.getElementById('dpad-right');
+  const dpadOk = document.getElementById('dpad-ok');
 
-  // Demo mode switchers
+  // Demo Preview Quick-Jump Buttons
   const demoSwitchToSwipeBtn = document.getElementById('demo-switch-to-swipe');
-  const demoSwitchToOneBtn = document.getElementById('demo-switch-to-onebtn');
   const demoSwitchToDpadBtn = document.getElementById('demo-switch-to-dpad');
+  const demoSwitchToOneBtn = document.getElementById('demo-switch-to-onebtn');
   const demoSwitchToGyroBtn = document.getElementById('demo-switch-to-gyro');
   const demoSwitchToRacerBtn = document.getElementById('demo-switch-to-racer');
-  const demoCycleModeBtn = document.getElementById('demo-cycle-mode-btn');
-  const demoGyroBackBtn = document.getElementById('demo-gyro-back-btn');
+  const demoSwitchToFpsBtn = document.getElementById('demo-switch-to-fps');
 
-  // Portrait playing containers (Swipe Arena, In-Game D-Pad, One-Button Arena)
+  // View 2: Ambidextrous Swipe (swipe-4way)
   const swipeArena = document.getElementById('swipe-arena');
-  const swipeCanvas = document.getElementById('swipe-canvas');
-  const swipeMenuHint = document.getElementById('swipe-menu-hint');
-  const arenaGameTitle = document.getElementById('arena-game-title');
-  const arenaVectorGraphic = document.getElementById('arena-vector-graphic');
-  const guideArrows = {
-    ArrowUp: document.getElementById('guide-up'),
-    ArrowDown: document.getElementById('guide-down'),
-    ArrowLeft: document.getElementById('guide-left'),
-    ArrowRight: document.getElementById('guide-right')
-  };
-
-  const ingameDpadArena = document.getElementById('ingame-dpad-arena');
-  const ingameDpadGrid = document.querySelector('.ingame-dpad-grid');
-  const dpadMenuHint = document.getElementById('dpad-menu-hint');
-  const dpadGameTitle = document.getElementById('dpad-game-title');
-  const ingameDpadUpLabel = document.getElementById('ingame-dpad-up-label');
-
-  const oneButtonArena = document.getElementById('one-button-arena');
-  const oneBtnCanvas = document.getElementById('onebtn-canvas');
-  const oneBtnMainLabel = document.getElementById('onebtn-main-label');
-  const oneBtnSubLabel = document.getElementById('onebtn-sub-label');
-  const oneBtnMenuHint = document.getElementById('onebtn-menu-hint');
-  const oneBtnGameTitle = document.getElementById('onebtn-game-title');
-  const oneBtnGuides = {
-    ArrowUp: document.getElementById('onebtn-guide-up'),
-    ArrowDown: document.getElementById('onebtn-guide-down'),
-    ArrowLeft: document.getElementById('onebtn-guide-left'),
-    ArrowRight: document.getElementById('onebtn-guide-right')
-  };
-
-  // Portrait hardware utility, tilt-swipe strip & dock buttons
-  const btnPortraitIosPerm = document.getElementById('btn-portrait-ios-perm');
-  const btnLaneRecenter = document.getElementById('btn-lane-recenter');
-  const btnTiltToggle = document.getElementById('btn-tilt-toggle');
-  const runnerLaneBar = document.getElementById('runner-lane-bar');
-  const laneSegLeft = document.getElementById('lane-seg-left');
-  const laneSegCenter = document.getElementById('lane-seg-center');
-  const laneSegRight = document.getElementById('lane-seg-right');
-  const btnControllerSettings = document.getElementById('btn-controller-settings');
-  const btnHwPause = document.getElementById('btn-hw-pause');
-  const btnHwMute = document.getElementById('btn-hw-mute');
-  const btnHwHome = document.getElementById('btn-hw-home');
-  const actionDock = document.getElementById('action-dock');
+  const swipePadLeft = document.getElementById('swipe-pad-left');
+  const swipePadRight = document.getElementById('swipe-pad-right');
+  const swipeCanvasLeft = document.getElementById('swipe-canvas');
+  const swipeCanvasRight = document.getElementById('swipe-canvas-right');
   const btnDockStart = document.getElementById('btn-dock-start');
   const btnDockStartLabel = document.getElementById('btn-dock-start-label');
   const btnDockAction = document.getElementById('btn-dock-action');
   const btnDockActionLabel = document.getElementById('btn-dock-action-label');
-  const oneButtonDock = document.getElementById('one-button-dock');
-  const btnOneBtnStart = document.getElementById('btn-onebtn-start');
-  const btnOneBtnStartLabel = document.getElementById('btn-onebtn-start-label');
+  const swipeMenuHint = document.getElementById('swipe-menu-hint');
 
-  // Dual-Thumb Jump & Duck Arena & Dock elements (controllerType === 'jump-duck')
+  const guidesLeftPad = {
+    UP: document.getElementById('guide-up'),
+    DOWN: document.getElementById('guide-down'),
+    LEFT: document.getElementById('guide-left'),
+    RIGHT: document.getElementById('guide-right')
+  };
+  const guidesRightPad = {
+    UP: document.getElementById('guide-up-right'),
+    DOWN: document.getElementById('guide-down-right'),
+    LEFT: document.getElementById('guide-left-right'),
+    RIGHT: document.getElementById('guide-right-right')
+  };
+
+  // View 3: Split-Thumb Arcade D-Pad (dpad)
+  const ingameDpadArena = document.getElementById('ingame-dpad-arena');
+  const ingameDpadUp = document.getElementById('ingame-dpad-up');
+  const ingameDpadDown = document.getElementById('ingame-dpad-down');
+  const ingameDpadLeft = document.getElementById('ingame-dpad-left');
+  const ingameDpadRight = document.getElementById('ingame-dpad-right');
+  const btnDpadStart = document.getElementById('btn-dpad-start');
+  const btnDpadStartLabel = document.getElementById('btn-dpad-start-label');
+  const btnDpadAction = document.getElementById('btn-dpad-action');
+  const btnDpadActionLabel = document.getElementById('btn-dpad-action-label');
+  const dpadMenuHint = document.getElementById('dpad-menu-hint');
+
+  // View 5: Two-Sided One-Button (one-button)
+  const oneButtonArena = document.getElementById('one-button-arena');
+  const onebtnPadLeft = document.getElementById('onebtn-pad-left');
+  const onebtnPadRight = document.getElementById('onebtn-pad-right');
+  const onebtnCanvasLeft = document.getElementById('onebtn-canvas');
+  const onebtnCanvasRight = document.getElementById('onebtn-canvas-right');
+  const onebtnMainLabel = document.getElementById('onebtn-main-label');
+  const onebtnMainLabelRight = document.getElementById('onebtn-main-label-right');
+  const btnOnebtnStart = document.getElementById('btn-onebtn-start');
+  const btnOnebtnStartLabel = document.getElementById('btn-onebtn-start-label');
+  const onebtnMenuHint = document.getElementById('onebtn-menu-hint');
+  const onebtnGuides = {
+    UP: document.getElementById('onebtn-guide-up'),
+    DOWN: document.getElementById('onebtn-guide-down'),
+    LEFT: document.getElementById('onebtn-guide-left'),
+    RIGHT: document.getElementById('onebtn-guide-right')
+  };
+
+  // View 6: 3-Lane Tilt + Pad (tilt-swipe)
+  const tiltSwipeArena = document.getElementById('tilt-swipe-arena');
+  const btnTiltSlide = document.getElementById('btn-tilt-slide');
+  const btnTiltJump = document.getElementById('btn-tilt-jump');
+  const btnTiltStart = document.getElementById('btn-tilt-start');
+  const btnTiltStartLabel = document.getElementById('btn-tilt-start-label');
+  const btnTiltPowerup = document.getElementById('btn-tilt-powerup');
+  const btnTiltPowerupLabel = document.getElementById('btn-tilt-powerup-label');
+  const runnerLaneBar = document.getElementById('runner-lane-bar');
+  const laneSegLeft = document.getElementById('lane-seg-left');
+  const laneSegCenter = document.getElementById('lane-seg-center');
+  const laneSegRight = document.getElementById('lane-seg-right');
+
+  // View 8: Split Jump & Duck (jump-duck)
   const jumpDuckArena = document.getElementById('jump-duck-arena');
   const btnJdDuck = document.getElementById('btn-jd-duck');
   const btnJdJump = document.getElementById('btn-jd-jump');
-  const jdMenuHint = document.getElementById('jd-menu-hint');
-  const jdGameTitle = document.getElementById('jd-game-title');
-  const jumpDuckDock = document.getElementById('jump-duck-dock');
   const btnJdStart = document.getElementById('btn-jd-start');
   const btnJdStartLabel = document.getElementById('btn-jd-start-label');
+  const jdMenuHint = document.getElementById('jd-menu-hint');
 
-  // Landscape Steering Cockpit elements (Mode A: Gyro Wheel, Mode B: 2-Arrow Pedals, Mode C: Gyro Racer)
-  const gyroHeaderModePrefix = document.getElementById('gyro-header-mode-prefix');
-  const gyroGameTitle = document.getElementById('gyro-game-title');
-  const btnSteerModeToggle = document.getElementById('btn-steer-mode-toggle');
-  const btnGyroSettings = document.getElementById('btn-gyro-settings');
-  const btnGyroPause = document.getElementById('btn-gyro-pause');
-  const btnGyroMute = document.getElementById('btn-gyro-mute');
-  const btnGyroHome = document.getElementById('btn-gyro-home');
-  const btnGyroStart = document.getElementById('btn-gyro-start');
-  const btnGyroBoost = document.getElementById('btn-gyro-boost');
-  const gyroPedalRightLabel = document.getElementById('gyro-pedal-right-label');
+  // View 10: 3-Finger Claw FPS Shooter (fps-claw)
+  const fpsClawArena = document.getElementById('fps-claw-arena');
+  const fpsMenuHint = document.getElementById('fps-menu-hint');
+  const fpsJoystickWell = document.getElementById('fps-joystick-well');
+  const fpsJoystickKnob = document.getElementById('fps-joystick-knob');
+  const btnFpsJump = document.getElementById('btn-fps-jump');
+  const btnFpsClawFire = document.getElementById('btn-fps-claw-fire');
+  const btnFpsReload = document.getElementById('btn-fps-reload');
+  const btnFpsScope = document.getElementById('btn-fps-scope');
+  const btnFpsThumbFire = document.getElementById('btn-fps-thumb-fire');
+
+  const fpsHudNodes = {
+    joystick: document.getElementById('fps-hud-joystick'),
+    jump: document.getElementById('fps-hud-jump'),
+    clawFire: document.getElementById('fps-hud-clawFire'),
+    reload: document.getElementById('fps-hud-reload'),
+    scope: document.getElementById('fps-hud-scope'),
+    thumbFire: document.getElementById('fps-hud-thumbFire')
+  };
+
+  // View 4 & 7: Steering & Racing Cockpits (#view-gyro)
   const gyroDialCircle = document.getElementById('gyro-dial-circle');
-  const gyroSectorLeft = document.getElementById('gyro-sector-left');
-  const gyroSectorRight = document.getElementById('gyro-sector-right');
-  const gyroRefLineDiag1 = document.getElementById('gyro-ref-line-diag-1');
-  const gyroRefLineDiag2 = document.getElementById('gyro-ref-line-diag-2');
   const gyroHorizonRotor = document.getElementById('gyro-horizon-rotor');
   const gyroDegreeReadout = document.getElementById('gyro-degree-readout');
   const gyroIndLeft = document.getElementById('gyro-ind-left');
   const gyroIndRight = document.getElementById('gyro-ind-right');
+  const gyroSectorLeft = document.getElementById('gyro-sector-left');
+  const gyroSectorRight = document.getElementById('gyro-sector-right');
+  const gyroRefLineDiag1 = document.getElementById('gyro-ref-line-diag-1');
+  const gyroRefLineDiag2 = document.getElementById('gyro-ref-line-diag-2');
+  const btnGyroStart = document.getElementById('btn-gyro-start');
+  const btnGyroBoost = document.getElementById('btn-gyro-boost');
+  const gyroPedalRightLabel = document.getElementById('gyro-pedal-right-label');
+  const gyroMenuHint = document.getElementById('gyro-menu-hint');
   const btnGyroIosPerm = document.getElementById('btn-gyro-ios-perm');
 
-  // Landscape Gyro-Racer Cockpit elements (controllerType === 'gyro-racer')
+  const btnSteerLeft = document.getElementById('btn-steer-left');
+  const btnSteerRight = document.getElementById('btn-steer-right');
+  const btnArrowModeStart = document.getElementById('btn-arrow-mode-start');
+  const btnArrowModeBoost = document.getElementById('btn-arrow-mode-boost');
+  const arrowModeRightLabel = document.getElementById('arrow-mode-right-label');
+  const arrowsMenuHint = document.getElementById('arrows-menu-hint');
+
+  const racerDialCircle = document.getElementById('racer-dial-circle');
+  const racerHorizonRotor = document.getElementById('racer-horizon-rotor');
+  const racerDegreeReadout = document.getElementById('racer-degree-readout');
+  const racerIndLeft = document.getElementById('racer-ind-left');
+  const racerIndRight = document.getElementById('racer-ind-right');
+  const racerSectorLeft = document.getElementById('racer-sector-left');
+  const racerSectorRight = document.getElementById('racer-sector-right');
+  const racerRefLineDiag1 = document.getElementById('racer-ref-line-diag-1');
+  const racerRefLineDiag2 = document.getElementById('racer-ref-line-diag-2');
+  const btnRacerIosPerm = document.getElementById('btn-racer-ios-perm');
+  const racerMenuHint = document.getElementById('racer-menu-hint');
   const btnRacerReplay = document.getElementById('btn-racer-replay');
   const btnRacerCam = document.getElementById('btn-racer-cam');
   const btnRacerHorn = document.getElementById('btn-racer-horn');
   const btnRacerBrake = document.getElementById('btn-racer-brake');
   const btnRacerGas = document.getElementById('btn-racer-gas');
-  const racerDialCircle = document.getElementById('racer-dial-circle');
-  const racerSectorLeft = document.getElementById('racer-sector-left');
-  const racerSectorRight = document.getElementById('racer-sector-right');
-  const racerRefLineDiag1 = document.getElementById('racer-ref-line-diag-1');
-  const racerRefLineDiag2 = document.getElementById('racer-ref-line-diag-2');
-  const racerHorizonRotor = document.getElementById('racer-horizon-rotor');
-  const racerDegreeReadout = document.getElementById('racer-degree-readout');
-  const racerIndLeft = document.getElementById('racer-ind-left');
-  const racerIndRight = document.getElementById('racer-ind-right');
-  const btnRacerIosPerm = document.getElementById('btn-racer-ios-perm');
 
-  // Menu Hints
-  const gyroMenuHint = document.getElementById('gyro-menu-hint');
-  const arrowsMenuHint = document.getElementById('arrows-menu-hint');
-  const racerMenuHint = document.getElementById('racer-menu-hint');
+  const steerModePicker = document.getElementById('steer-mode-picker');
+  const btnPickGyro = document.getElementById('btn-pick-gyro');
+  const btnPickArrows = document.getElementById('btn-pick-arrows');
 
-  // Context-Aware Controller Settings Modal elements (#ctrl-settings-modal)
+  // View 9: Laptop Trackpad (#view-trackpad)
+  const trackpadSurface = document.getElementById('trackpad-surface');
+  const trackpadCursorRing = document.getElementById('trackpad-cursor-ring');
+  const trackpadSpeedSlider = document.getElementById('trackpad-speed-slider');
+  const trackpadSpeedVal = document.getElementById('trackpad-speed-val');
+  const btnTrackpadLeftClick = document.getElementById('btn-trackpad-left-click');
+  const btnTrackpadHoldDrag = document.getElementById('btn-trackpad-hold-drag');
+  const btnTrackpadEsc = document.getElementById('btn-trackpad-esc');
+
+  // View 11: Custom HUD Editor (#view-hud-editor)
+  const hudEditorCanvas = document.getElementById('hud-editor-canvas');
+  const hudSliderSize = document.getElementById('hud-slider-size');
+  const hudValSize = document.getElementById('hud-val-size');
+  const hudSliderOpacity = document.getElementById('hud-slider-opacity');
+  const hudValOpacity = document.getElementById('hud-val-opacity');
+  const btnHudReset = document.getElementById('btn-hud-reset');
+  const btnHudSave = document.getElementById('btn-hud-save');
+
+  // Settings Modal
   const ctrlSettingsModal = document.getElementById('ctrl-settings-modal');
-  const settingsModalTitle = document.getElementById('settings-modal-title');
   const btnCloseCtrlSettings = document.getElementById('btn-close-ctrl-settings');
+  const settingsModalTitle = document.getElementById('settings-modal-title');
   const settingsGroupSwipe = document.getElementById('settings-group-swipe');
   const settingsGroupSteer = document.getElementById('settings-group-steer');
   const settingsGroupRunner = document.getElementById('settings-group-runner');
   const settingsGroupDpad = document.getElementById('settings-group-dpad');
-  const settingsGroupOneBtn = document.getElementById('settings-group-onebtn');
+  const settingsGroupOnebtn = document.getElementById('settings-group-onebtn');
+  const settingsGroupFps = document.getElementById('settings-group-fps');
+  const settingsRowSteerMode = document.getElementById('settings-row-steer-mode');
 
   const setSwipeThreshold = document.getElementById('set-swipe-threshold');
   const valSwipeThreshold = document.getElementById('val-swipe-threshold');
   const setDoubleTap = document.getElementById('set-double-tap');
   const setSwipeTrail = document.getElementById('set-swipe-trail');
 
-  const settingsRowSteerMode = document.getElementById('settings-row-steer-mode');
-  const setSteerMode = document.getElementById('set-steer-mode');
+  const setSteerModeGroup = document.getElementById('set-steer-mode');
   const setSteerAngle = document.getElementById('set-steer-angle');
   const valSteerAngle = document.getElementById('val-steer-angle');
-  const steerAngleScaleHints = document.getElementById('steer-angle-scale-hints');
 
   const setRunnerTiltEnabled = document.getElementById('set-runner-tilt-enabled');
   const setRunnerTiltAngle = document.getElementById('set-runner-tilt-angle');
@@ -256,94 +254,110 @@
   const valRunnerSwipeThreshold = document.getElementById('val-runner-swipe-threshold');
   const btnRunnerResyncLane = document.getElementById('btn-runner-resync-lane');
 
-  const setDpadHold = document.getElementById('set-dpad-hold');
-  const setDpadSize = document.getElementById('set-dpad-size');
+  const setDpadHoldGroup = document.getElementById('set-dpad-hold');
+  const setDpadSizeGroup = document.getElementById('set-dpad-size');
 
-  const setOneBtnSwipe = document.getElementById('set-onebtn-swipe');
-  const valOneBtnSwipe = document.getElementById('val-onebtn-swipe');
+  const setOnebtnSwipe = document.getElementById('set-onebtn-swipe');
+  const valOnebtnSwipe = document.getElementById('val-onebtn-swipe');
 
-  const setHapticLevel = document.getElementById('set-haptic-level');
+  const setFpsGyroEnabled = document.getElementById('set-fps-gyro-enabled');
+  const setFpsTouchSens = document.getElementById('set-fps-touch-sens');
+  const valFpsTouchSens = document.getElementById('val-fps-touch-sens');
+  const setFpsGyroSens = document.getElementById('set-fps-gyro-sens');
+  const valFpsGyroSens = document.getElementById('val-fps-gyro-sens');
+  const btnSettingsOpenHudEditor = document.getElementById('btn-settings-open-hud-editor');
+
+  const setHapticLevelGroup = document.getElementById('set-haptic-level');
   const btnResetCtrlSettings = document.getElementById('btn-reset-ctrl-settings');
 
-  // Launch-Time Steering Mode Picker Overlay
-  const steerModePicker = document.getElementById('steer-mode-picker');
-  const btnPickGyro = document.getElementById('btn-pick-gyro');
-  const btnPickArrows = document.getElementById('btn-pick-arrows');
+  // Pairing Modal
+  const pairingBackdrop = document.getElementById('pairing-backdrop');
+  const roomCodeInput = document.getElementById('room-code-input');
+  const pairingError = document.getElementById('pairing-error');
+  const btnConnectRoom = document.getElementById('btn-connect-room');
+  const btnDemoMode = document.getElementById('btn-demo-mode');
+  const btnCancelPairing = document.getElementById('btn-cancel-pairing');
 
-  // Mode B (steerMode === 'arrows') Landscape 2-Arrow Cockpit elements
-  const btnSteerLeft = document.getElementById('btn-steer-left');
-  const btnSteerRight = document.getElementById('btn-steer-right');
-  const btnArrowModeStart = document.getElementById('btn-arrow-mode-start');
-  const btnArrowModeBoost = document.getElementById('btn-arrow-mode-boost');
-  const arrowModeRightLabel = document.getElementById('arrow-mode-right-label');
+  // Legacy Hidden Title Spans
+  const arenaGameTitle = document.getElementById('arena-game-title');
+  const dpadGameTitle = document.getElementById('dpad-game-title');
+  const oneBtnGameTitle = document.getElementById('onebtn-game-title');
+  const jdGameTitle = document.getElementById('jd-game-title');
+  const gyroGameTitle = document.getElementById('gyro-game-title');
 
   // --------------------------------------------------------------------------
-  // 3. Initialize Transport, Dual-Mode Steer Switcher & Dynamic Gyro Engine
+  // 1. 100% Landscape Lock & iOS Portrait Rotate Prompt
   // --------------------------------------------------------------------------
-  const STEER_MODE_STORAGE_KEY = 'p2p_steer_mode';
-  const GYRO_TRIGGER_STORAGE_KEY = 'p2p_gyro_trigger_deg';
+  let rotateOverlayDismissed = false;
 
-  function loadSavedSteerMode() {
+  function tryLockLandscapeOrientation() {
     try {
-      const saved = localStorage.getItem(STEER_MODE_STORAGE_KEY);
-      if (saved === 'gyro' || saved === 'arrows') {
-        return saved;
+      if (
+        window.screen &&
+        window.screen.orientation &&
+        typeof window.screen.orientation.lock === 'function'
+      ) {
+        window.screen.orientation.lock('landscape').catch(() => {});
       }
     } catch (_e) {}
-    return null;
   }
 
-  function saveSteerMode(mode) {
-    try {
-      localStorage.setItem(STEER_MODE_STORAGE_KEY, mode === 'arrows' ? 'arrows' : 'gyro');
-    } catch (_e) {}
+  function checkViewportOrientation() {
+    if (!rotateOverlay) return;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if (!isPortrait) {
+      rotateOverlayDismissed = false;
+      rotateOverlay.classList.remove('is-visible');
+    } else if (!rotateOverlayDismissed) {
+      rotateOverlay.classList.add('is-visible');
+    }
   }
 
-  function clampTriggerAngleDeg(deg, maxLimit = 65) {
-    const n = Number(deg);
-    if (!Number.isFinite(n)) return 35;
-    return Math.max(10, Math.min(maxLimit, Math.round(n)));
+  if (btnDismissRotate) {
+    btnDismissRotate.addEventListener('click', () => {
+      rotateOverlayDismissed = true;
+      if (rotateOverlay) rotateOverlay.classList.remove('is-visible');
+      tryLockLandscapeOrientation();
+    });
   }
 
-  function loadSavedTriggerAngle(fallback = 35) {
-    try {
-      const saved = localStorage.getItem(GYRO_TRIGGER_STORAGE_KEY);
-      if (saved !== null && saved !== '') {
-        const parsed = Number(saved);
-        if (Number.isFinite(parsed)) {
-          return clampTriggerAngleDeg(parsed);
-        }
-      }
-    } catch (_e) {}
-    return clampTriggerAngleDeg(fallback);
-  }
+  window.addEventListener('resize', checkViewportOrientation);
+  window.addEventListener('orientationchange', checkViewportOrientation);
+  checkViewportOrientation();
+  tryLockLandscapeOrientation();
 
-  function saveTriggerAngle(deg) {
-    try {
-      localStorage.setItem(GYRO_TRIGGER_STORAGE_KEY, String(clampTriggerAngleDeg(deg)));
-    } catch (_e) {}
-  }
+  // --------------------------------------------------------------------------
+  // 2. Controller State, Preferences & Haptics
+  // --------------------------------------------------------------------------
+  const TRIGGER_ANGLE_STORAGE_KEY = 'poki_pro_steer_trigger_deg';
+  const HAPTIC_STORAGE_KEY = 'p2p_ctrl_haptic_ms';
+  const TRACKPAD_SPEED_STORAGE_KEY = 'p2p_trackpad_speed';
+  const FPS_HUD_STORAGE_KEY = 'p2p_fps_hud_layout_v1';
+  const GAME_PREFS_PREFIX = 'p2p_ctrl_prefs_';
 
   const BASE_ACTIVE_CONFIG = {
     id: 'subway-surfers',
+    slug: 'subway-surfers',
     title: 'SUBWAY SURFERS',
     controllerType: 'swipe-4way',
     defaultSteerMode: 'gyro',
     promptModeOnLaunch: true,
     defaultTriggerAngleDeg: 35,
-    primaryKey: 'Space',
-    primaryLabel: 'SWING',
-    startLabel: 'PLAY / TAP',
-    leftDockLabel: 'PLAY / TAP',
-    rightDockLabel: 'HOVERBOARD',
-    menuHint: 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD',
     swipeThresholdPx: 28,
     doubleTapKey: 'Space',
     holdMode: false,
+    primaryKey: 'Space',
+    primaryLabel: 'TAP / HOLD',
+    startLabel: 'PLAY / TAP',
+    leftDockLabel: 'PLAY / TAP',
+    rightDockLabel: 'HOVERBOARD',
+    rightPedalLabel: 'SELECT / B',
+    menuHint: 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD',
     deadzoneDeg: 35,
     maxSteerDeg: 90,
-    rightPedalLabel: 'SELECT / B',
-    startTap: { x: 0.50, y: 0.75 },
+    gyroAimSensitivity: 0.45,
+    gyroAimEnabled: true,
+    startTap: { x: 0.5, y: 0.75 },
     keys: {
       up: 'ArrowUp',
       down: 'ArrowDown',
@@ -351,174 +365,133 @@
       right: 'ArrowRight',
       action: 'Space',
       boost: 'Space',
+      jump: 'Space',
+      reload: 'r',
       horn: 'h',
       camera: 'c'
     }
   };
+
   let activeConfig = {
     ...BASE_ACTIVE_CONFIG,
+    startTap: { ...BASE_ACTIVE_CONFIG.startTap },
     keys: { ...BASE_ACTIVE_CONFIG.keys }
   };
+
   let rawGameDefaults = {
     ...BASE_ACTIVE_CONFIG,
+    startTap: { ...BASE_ACTIVE_CONFIG.startTap },
     keys: { ...BASE_ACTIVE_CONFIG.keys }
   };
-  let isMuted = false;
-  let isPortraitTiltEnabled = true;
+
+  let currentHostMode = 'lobby'; // 'lobby' | 'playing'
+  let activeTopTab = 'gamepad'; // 'gamepad' | 'trackpad' | 'hud-editor'
+  let currentSteerMode = 'gyro'; // 'gyro' | 'arrows'
+  let lastSteerPickerGameId = null;
+
   let isDoubleTapEnabled = true;
   let isSwipeTrailEnabled = true;
+  let isPortraitTiltEnabled = true;
   let currentDpadScale = 1;
-  let currentSteerMode = loadSavedSteerMode() || 'gyro';
-  let currentTriggerAngleDeg = loadSavedTriggerAngle(35);
 
-  function getGamePrefsStorageKey(gameId) {
-    const id = String(gameId || activeConfig.id || 'default')
-      .trim()
-      .toLowerCase();
-    return `p2p_ctrl_prefs_${id}`;
+  // FPS Claw Settings
+  let isFpsGyroAimEnabled = true;
+  let fpsTouchSensitivity = 1.4;
+  let fpsGyroSensitivity = 0.45;
+
+  // Trackpad Speed
+  let trackpadSpeed = (function () {
+    try {
+      const v = Number(localStorage.getItem(TRACKPAD_SPEED_STORAGE_KEY));
+      return Number.isFinite(v) && v >= 0.5 && v <= 2.5 ? v : 1.5;
+    } catch (_e) {
+      return 1.5;
+    }
+  })();
+
+  let hapticMs = (function () {
+    try {
+      const saved = localStorage.getItem(HAPTIC_STORAGE_KEY);
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if ([0, 12, 30].includes(parsed)) return parsed;
+      }
+    } catch (_e) {}
+    return 30;
+  })();
+
+  function clampTriggerAngleDeg(deg) {
+    const num = Number(deg);
+    if (!Number.isFinite(num)) return 35;
+    return Math.max(8, Math.min(65, Math.round(num)));
+  }
+
+  let currentTriggerAngleDeg = (function () {
+    try {
+      const saved = Number(localStorage.getItem(TRIGGER_ANGLE_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= 10 && saved <= 65) {
+        return Math.round(saved);
+      }
+    } catch (_e) {}
+    return 35;
+  })();
+
+  function saveTriggerAngle(deg) {
+    try {
+      localStorage.setItem(TRIGGER_ANGLE_STORAGE_KEY, String(deg));
+    } catch (_e) {}
   }
 
   function loadGamePrefs(gameId) {
+    if (!gameId) return {};
     try {
-      const raw = localStorage.getItem(getGamePrefsStorageKey(gameId));
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          return parsed;
-        }
-      }
-    } catch (_e) {}
-    return {};
+      const raw = localStorage.getItem(GAME_PREFS_PREFIX + gameId);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_e) {
+      return {};
+    }
   }
 
-  function saveGamePref(patch = {}, gameId) {
+  function saveGamePrefs(gameId, partial) {
+    if (!gameId) return;
     try {
-      const key = getGamePrefsStorageKey(gameId);
       const existing = loadGamePrefs(gameId);
-      const next = { ...existing, ...patch };
-      localStorage.setItem(key, JSON.stringify(next));
-      return next;
-    } catch (_e) {
-      return patch;
-    }
+      const merged = { ...existing, ...partial };
+      localStorage.setItem(GAME_PREFS_PREFIX + gameId, JSON.stringify(merged));
+    } catch (_e) {}
   }
 
   function clearGamePrefs(gameId) {
+    if (!gameId) return;
     try {
-      localStorage.removeItem(getGamePrefsStorageKey(gameId));
+      localStorage.removeItem(GAME_PREFS_PREFIX + gameId);
     } catch (_e) {}
   }
 
-  function applyDpadScale(scaleVal) {
-    const num = Number(scaleVal);
-    currentDpadScale = num === 0.9 ? 0.9 : num === 1.15 ? 1.15 : 1;
-    if (ingameDpadGrid) {
-      ingameDpadGrid.style.setProperty('--dpad-scale', String(currentDpadScale));
+  function triggerHaptic(durationMs = 15) {
+    if (hapticMs <= 0) return;
+    const scale = hapticMs / 30;
+    const finalMs = Math.max(6, Math.round(durationMs * scale));
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(finalMs);
+      } catch (_e) {}
     }
   }
 
-  const DEMO_PRESETS = {
-    swipe: {
-      id: 'subway-surfers',
-      title: 'Subway Surfers',
-      controllerType: 'swipe-4way',
-      swipeThresholdPx: 28,
-      doubleTapKey: 'Space',
-      leftDockLabel: 'PLAY / TAP',
-      rightDockLabel: 'HOVERBOARD',
-      menuHint: 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD',
-      startTap: { x: 0.50, y: 0.75 },
-      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
-    },
-    runner: {
-      id: 'temple-run-2',
-      title: 'Temple Run 2',
-      controllerType: 'tilt-swipe',
-      swipeThresholdPx: 28,
-      doubleTapKey: 'Space',
-      deadzoneDeg: 14,
-      maxSteerDeg: 45,
-      leftDockLabel: 'RUN / TAP',
-      rightDockLabel: 'POWERUP',
-      menuHint: 'TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS',
-      startTap: { x: 0.50, y: 0.80 },
-      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
-    },
-    onebtn: {
-      id: 'stickman-hook',
-      title: 'Stickman Hook',
-      controllerType: 'one-button',
-      primaryKey: 'Space',
-      primaryLabel: 'SWING',
-      startLabel: 'PLAY / TAP',
-      menuHint: 'HOLD TO SWING • SWIPE FOR LEVELS',
-      swipeThresholdPx: 32,
-      startTap: { x: 0.50, y: 0.74 },
-      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
-    },
-    dpad: {
-      id: 'crossy-road',
-      title: 'Crossy Road',
-      controllerType: 'dpad',
-      holdMode: false,
-      leftDockLabel: 'PLAY / TAP',
-      rightDockLabel: 'HOP / B',
-      menuHint: 'D-PAD TO HOP • TAP PLAY ON MENU',
-      startTap: { x: 0.50, y: 0.78 },
-      keys: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Space' }
-    },
-    gyro: {
-      id: 'tunnel-rush',
-      title: 'Tunnel Rush',
-      controllerType: 'steer-2way',
-      defaultSteerMode: 'gyro',
-      promptModeOnLaunch: true,
-      defaultTriggerAngleDeg: 35,
-      deadzoneDeg: 35,
-      maxSteerDeg: 90,
-      rightPedalLabel: 'SELECT / B',
-      menuHint: 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM',
-      startTap: { x: 0.50, y: 0.72 },
-      keys: { left: 'ArrowLeft', right: 'ArrowRight', boost: 'Space' }
-    },
-    racer: {
-      id: 'mr-racer',
-      title: 'MR RACER - Car Racing',
-      controllerType: 'gyro-racer',
-      deadzoneDeg: 16,
-      maxSteerDeg: 65,
-      menuHint: 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS',
-      startTap: { x: 0.58, y: 0.80 },
-      keys: {
-        up: 'ArrowUp',
-        down: 'ArrowDown',
-        left: 'ArrowLeft',
-        right: 'ArrowRight',
-        horn: 'h',
-        camera: 'c',
-        action: 'Enter'
-      }
-    },
-    dino: {
-      id: 'dinosaur-game',
-      title: 'Dino Game',
-      controllerType: 'jump-duck',
-      leftDockLabel: 'START / RETRY',
-      menuHint: 'LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP',
-      startTap: { x: 0.50, y: 0.55 },
-      keys: {
-        up: 'ArrowUp',
-        down: 'ArrowDown',
-        action: 'Space'
-      }
-    }
-  };
+  function flashButtonPress(btn, duration = 120) {
+    if (!btn) return;
+    btn.classList.add('is-pressed');
+    setTimeout(() => {
+      btn.classList.remove('is-pressed');
+    }, duration);
+  }
 
-  /**
-   * Dynamically updates the SVG diagonal threshold lines and shaded cyan Left/Right
-   * activation wedges inside both #gyro-dial-circle (156px) and #racer-dial-circle (136px)
-   * (156x156 viewBox, center 78,78, r=74) whenever triggerAngleDeg changes.
-   */
+  // --------------------------------------------------------------------------
+  // 3. Transport & Gyroscope Initialization
+  // --------------------------------------------------------------------------
   function updateGyroSectorSVG(triggerAngleDeg) {
     const deg = clampTriggerAngleDeg(triggerAngleDeg);
     const rad = (deg * Math.PI) / 180;
@@ -584,9 +557,21 @@
     onSendKey: (packet) => {
       transport.sendInput(packet);
     },
+    onGyroAimDelta: ({ dx, dy }) => {
+      if (activeTopTab === 'gamepad' && currentHostMode === 'playing') {
+        transport.sendInput({
+          type: 'mouseDelta',
+          dx,
+          dy
+        });
+      }
+    },
     onSteerUpdate: ({ mode, currentLane, angleDeg, visualAngleDeg, direction }) => {
       if (mode === 'portrait-lanes') {
         updateRunnerLaneBar(typeof currentLane === 'number' ? currentLane : 0);
+        return;
+      }
+      if (mode === 'fps-aim') {
         return;
       }
       const sign = angleDeg >= 0 ? '+' : '';
@@ -630,9 +615,176 @@
     updateGyroSectorSVG(clamped);
   }
 
-  // Initialize SVG sectors and readout on startup
   applyTriggerAngle(currentTriggerAngleDeg, false);
 
+  // --------------------------------------------------------------------------
+  // 4. Shared 44px Header & [ GAMEPAD | TRACKPAD ] Tab Switcher
+  // --------------------------------------------------------------------------
+  function getProfileBadgeText(controllerType) {
+    const cType = String(controllerType || 'swipe-4way').toLowerCase();
+    if (cType === 'dpad') return 'D-PAD';
+    if (cType === 'one-button') return 'ONE-BUTTON';
+    if (cType === 'tilt-swipe') return 'TILT + PAD';
+    if (cType === 'jump-duck') return 'JUMP-DUCK';
+    if (cType === 'gyro-racer') return 'GYRO-RACER';
+    if (cType === 'steer-2way' || cType === 'gyro-steer') {
+      return currentSteerMode === 'arrows' ? '2-ARROW STEER' : 'GYRO WHEEL';
+    }
+    if (cType === 'fps-claw') return 'FPS CLAW';
+    return 'SWIPE-4WAY';
+  }
+
+  function updateSharedTopBar() {
+    const inLobby = currentHostMode !== 'playing';
+    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+
+    if (headerActiveTitle) {
+      headerActiveTitle.textContent = inLobby ? 'POKI TO PRO' : activeConfig.title;
+    }
+
+    if (headerModeBadge) {
+      if (activeTopTab === 'trackpad') {
+        headerModeBadge.textContent = 'MOUSE MODE';
+      } else if (activeTopTab === 'hud-editor') {
+        headerModeBadge.textContent = 'HUD EDITOR';
+      } else if (inLobby) {
+        headerModeBadge.textContent = 'TV REMOTE';
+      } else {
+        headerModeBadge.textContent = getProfileBadgeText(cType);
+      }
+    }
+
+    if (tabBtnGamepad) {
+      const isGamepadTab = activeTopTab === 'gamepad' || activeTopTab === 'hud-editor';
+      tabBtnGamepad.classList.toggle('is-active', isGamepadTab);
+      tabBtnGamepad.setAttribute('aria-selected', isGamepadTab ? 'true' : 'false');
+    }
+    if (tabBtnTrackpad) {
+      const isTrackpadTab = activeTopTab === 'trackpad';
+      tabBtnTrackpad.classList.toggle('is-active', isTrackpadTab);
+      tabBtnTrackpad.setAttribute('aria-selected', isTrackpadTab ? 'true' : 'false');
+    }
+
+    // Contextual header pills
+    const showSteerToggle =
+      !inLobby &&
+      activeTopTab === 'gamepad' &&
+      (cType === 'steer-2way' || cType === 'gyro-steer');
+    if (btnSteerModeToggle) {
+      btnSteerModeToggle.style.display = showSteerToggle ? 'inline-flex' : 'none';
+      btnSteerModeToggle.textContent =
+        currentSteerMode === 'arrows' ? 'MODE: ARROWS' : 'MODE: GYRO';
+    }
+
+    const showHudEditorBtn =
+      !inLobby && activeTopTab === 'gamepad' && cType === 'fps-claw';
+    if (btnOpenHudEditor) {
+      btnOpenHudEditor.style.display = showHudEditorBtn ? 'inline-flex' : 'none';
+    }
+
+    const needsIosSensorBtn =
+      !inLobby &&
+      activeTopTab === 'gamepad' &&
+      (cType === 'tilt-swipe' || cType === 'fps-claw') &&
+      window.GyroSteeringController.needsIOSPermission();
+    if (btnPortraitIosPerm) {
+      btnPortraitIosPerm.style.display = needsIosSensorBtn ? 'inline-flex' : 'none';
+    }
+  }
+
+  function activateTopTab(targetTab) {
+    const normalized =
+      targetTab === 'trackpad'
+        ? 'trackpad'
+        : targetTab === 'hud-editor'
+          ? 'hud-editor'
+          : 'gamepad';
+
+    if (activeTopTab !== normalized) {
+      // Release any held keys when switching tabs so no key sticks
+      transport.sendInput({ type: 'releaseAll' });
+    }
+    activeTopTab = normalized;
+
+    [viewLobby, viewPlaying, viewGyro, viewTrackpad, viewHudEditor].forEach((v) => {
+      if (v) v.classList.remove('is-active');
+    });
+
+    if (normalized === 'trackpad') {
+      if (viewTrackpad) viewTrackpad.classList.add('is-active');
+      gyroEngine.stop();
+    } else if (normalized === 'hud-editor') {
+      if (viewHudEditor) viewHudEditor.classList.add('is-active');
+      gyroEngine.stop();
+      renderHudEditorItems();
+    } else {
+      // Gamepad tab: show Lobby or the active In-Game cockpit
+      if (currentHostMode !== 'playing') {
+        if (viewLobby) viewLobby.classList.add('is-active');
+        gyroEngine.stop();
+      } else {
+        const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+        const isWheelCockpit =
+          cType === 'steer-2way' || cType === 'gyro-steer' || cType === 'gyro-racer';
+
+        if (isWheelCockpit) {
+          if (viewGyro) viewGyro.classList.add('is-active');
+          if (cType === 'gyro-racer') {
+            applyRacerModeUI(true);
+          } else {
+            applySteerModeUI(currentSteerMode, true);
+          }
+        } else {
+          if (viewPlaying) viewPlaying.classList.add('is-active');
+          if (cType === 'tilt-swipe' && isPortraitTiltEnabled) {
+            gyroEngine.configure({
+              ...activeConfig,
+              mode: 'portrait-lanes',
+              deadzoneDeg: activeConfig.deadzoneDeg || 14,
+              maxSteerDeg: activeConfig.maxSteerDeg || 45
+            });
+            gyroEngine.start();
+          } else if (cType === 'fps-claw' && isFpsGyroAimEnabled) {
+            gyroEngine.configure({
+              ...activeConfig,
+              mode: 'fps-aim',
+              gyroAimEnabled: isFpsGyroAimEnabled,
+              gyroAimSensitivity: fpsGyroSensitivity
+            });
+            gyroEngine.start();
+          } else {
+            gyroEngine.stop();
+          }
+        }
+      }
+    }
+
+    updateSharedTopBar();
+    setTimeout(resizeAllCanvases, 30);
+  }
+
+  if (tabBtnGamepad) {
+    tabBtnGamepad.addEventListener('click', () => {
+      triggerHaptic(10);
+      activateTopTab('gamepad');
+    });
+  }
+  if (tabBtnTrackpad) {
+    tabBtnTrackpad.addEventListener('click', () => {
+      triggerHaptic(10);
+      activateTopTab('trackpad');
+    });
+  }
+  if (btnOpenHudEditor) {
+    btnOpenHudEditor.addEventListener('click', () => {
+      triggerHaptic(12);
+      activateTopTab('hud-editor');
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. Steering & Racing Cockpit Mode Switching
+  // --------------------------------------------------------------------------
   function applySteerModeUI(mode, isGyroViewActive) {
     const normalizedMode = mode === 'arrows' ? 'arrows' : 'gyro';
     currentSteerMode = normalizedMode;
@@ -640,15 +792,7 @@
     if (viewGyro) {
       viewGyro.setAttribute('data-steer-mode', normalizedMode);
     }
-    if (btnSteerModeToggle) {
-      btnSteerModeToggle.style.display = 'inline-flex';
-      btnSteerModeToggle.textContent =
-        normalizedMode === 'arrows' ? 'MODE: ARROWS' : 'MODE: GYRO';
-    }
-    if (gyroHeaderModePrefix) {
-      gyroHeaderModePrefix.textContent =
-        normalizedMode === 'arrows' ? '2-ARROW STEER' : 'GYRO WHEEL';
-    }
+    updateSharedTopBar();
 
     if (!isGyroViewActive) {
       gyroEngine.stop();
@@ -662,12 +806,12 @@
         if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
       }
       gyroEngine.start();
-      // In Demo Preview Mode, default the steering wheel past the trigger angle so the right sector glow is immediately visible
       if (transport.isDemoMode && !gyroEngine.hasSensorEvents) {
         gyroEngine.setManualTilt(Math.min(85, currentTriggerAngleDeg + 15));
       }
     } else {
       gyroEngine.stop();
+      transport.sendInput({ type: 'releaseAll' });
     }
   }
 
@@ -675,15 +819,10 @@
     if (viewGyro) {
       viewGyro.setAttribute('data-steer-mode', 'racer');
     }
-    if (btnSteerModeToggle) {
-      btnSteerModeToggle.style.display = 'none';
-    }
-    if (gyroHeaderModePrefix) {
-      gyroHeaderModePrefix.textContent = 'GYRO RACER';
-    }
     if (steerModePicker) {
       steerModePicker.classList.remove('is-open');
     }
+    updateSharedTopBar();
 
     if (!isGyroViewActive) {
       gyroEngine.stop();
@@ -701,21 +840,25 @@
     }
   }
 
+  // --------------------------------------------------------------------------
+  // 6. Pairing & Telemetry Status Updates
+  // --------------------------------------------------------------------------
   function handlePairingStatus(status) {
-    if (status.roomCode) {
+    if (status.roomCode && lobbyRoomCodeEl) {
       lobbyRoomCodeEl.textContent = status.roomCode;
     }
 
     if (btnCancelPairing) {
-      btnCancelPairing.style.display = status.paired || transport.isPaired ? 'inline-block' : 'none';
+      btnCancelPairing.style.display =
+        status.paired || transport.isPaired ? 'inline-block' : 'none';
     }
 
     if (status.needsRoomInput && !status.paired) {
-      pairingBackdrop.classList.add('is-open');
-      pairingError.textContent = status.error || '';
+      if (pairingBackdrop) pairingBackdrop.classList.add('is-open');
+      if (pairingError) pairingError.textContent = status.error || '';
     } else {
-      pairingBackdrop.classList.remove('is-open');
-      pairingError.textContent = '';
+      if (pairingBackdrop) pairingBackdrop.classList.remove('is-open');
+      if (pairingError) pairingError.textContent = '';
     }
 
     const showDemo = Boolean(status.isDemo || transport.isDemoMode);
@@ -725,15 +868,15 @@
       demoSwitchToDpadBtn,
       demoSwitchToGyroBtn,
       demoSwitchToRacerBtn,
-      demoCycleModeBtn,
-      demoGyroBackBtn
+      demoSwitchToFpsBtn,
+      demoCycleModeBtn
     ].forEach((btn) => {
       if (btn) btn.style.display = showDemo ? 'inline-flex' : 'none';
     });
   }
 
   function updateTelemetryPills({ transportMode, rttMs, roomCode }) {
-    if (roomCode) {
+    if (roomCode && lobbyRoomCodeEl) {
       lobbyRoomCodeEl.textContent = roomCode;
     }
 
@@ -746,37 +889,42 @@
       modeClass = 'mode-relay';
     }
 
-    pingPills.forEach((pill) => {
-      if (!pill) return;
-      pill.classList.remove('mode-p2p', 'mode-relay', 'mode-connecting');
-      pill.classList.add(modeClass);
-    });
-
-    pingTexts.forEach((txt) => {
-      if (!txt) return;
-      txt.textContent = label;
-    });
+    if (playingPingPill) {
+      playingPingPill.classList.remove('mode-p2p', 'mode-relay', 'mode-connecting');
+      playingPingPill.classList.add(modeClass);
+    }
+    if (playingPingText) {
+      playingPingText.textContent = label;
+    }
   }
 
-  function syncUIWithState(state) {
-    const wasGyroActive = viewGyro ? viewGyro.classList.contains('is-active') : false;
+  function applyDpadScale(scale) {
+    const num = Number(scale);
+    currentDpadScale = [0.9, 1, 1.15].includes(num) ? num : 1;
+  }
 
+  // --------------------------------------------------------------------------
+  // 7. Synchronize Controller UI With Host Game State
+  // --------------------------------------------------------------------------
+  function syncUIWithState(state) {
     if (state.game) {
       const incomingType = String(state.game.controllerType || 'swipe-4way').toLowerCase();
       const defaultMenuHint =
-        incomingType === 'jump-duck'
-          ? 'LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP'
-          : incomingType === 'gyro-racer'
-            ? 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS'
-            : incomingType === 'steer-2way' || incomingType === 'gyro-steer'
-              ? 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM'
-              : incomingType === 'tilt-swipe'
-                ? 'TILT TO SHIFT LANES • SWIPE UP/DOWN OR CORNERS'
-                : incomingType === 'one-button'
-                  ? 'HOLD TO PLAY • SWIPE FOR MENU ARROWS'
-                  : incomingType === 'dpad'
-                    ? 'D-PAD TO HOP • TAP PLAY ON MENU'
-                    : 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD';
+        incomingType === 'fps-claw'
+          ? 'USE TRACKPAD TAB FOR MENUS • CLAW FIRE + GYRO AIM IN MATCH'
+          : incomingType === 'jump-duck'
+            ? 'LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP'
+            : incomingType === 'gyro-racer'
+              ? 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS'
+              : incomingType === 'steer-2way' || incomingType === 'gyro-steer'
+                ? 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM'
+                : incomingType === 'tilt-swipe'
+                  ? 'TILT TO SHIFT LANES • TAP SLIDE OR JUMP'
+                  : incomingType === 'one-button'
+                    ? 'HOLD TO PLAY • SWIPE FOR MENU ARROWS'
+                    : incomingType === 'dpad'
+                      ? 'D-PAD TO HOP • TAP PLAY ON MENU'
+                      : 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD';
 
       const gameDefaultTrigger =
         Number(state.game.defaultTriggerAngleDeg) ||
@@ -792,7 +940,7 @@
         promptModeOnLaunch:
           state.game.promptModeOnLaunch !== undefined
             ? Boolean(state.game.promptModeOnLaunch)
-            : incomingType !== 'gyro-racer',
+            : incomingType === 'steer-2way' || incomingType === 'gyro-steer',
         defaultTriggerAngleDeg: gameDefaultTrigger,
         primaryKey: state.game.primaryKey || 'Space',
         primaryLabel: state.game.primaryLabel || 'TAP / HOLD',
@@ -808,6 +956,9 @@
           Number(state.game.maxSteerDeg) ||
           (incomingType === 'tilt-swipe' ? 45 : incomingType === 'gyro-racer' ? 65 : 90),
         rightPedalLabel: state.game.rightPedalLabel || 'SELECT / B',
+        gyroAimSensitivity: Number(state.game.gyroAimSensitivity) || 0.45,
+        gyroAimEnabled:
+          state.game.gyroAimEnabled !== undefined ? Boolean(state.game.gyroAimEnabled) : true,
         startTap: {
           ...BASE_ACTIVE_CONFIG.startTap,
           ...(state.game.startTap || {})
@@ -824,7 +975,6 @@
         keys: { ...baseGameConfig.keys }
       };
 
-      // Merge per-game user preferences from localStorage (p2p_ctrl_prefs_<gameId>)
       const savedPrefs = loadGamePrefs(baseGameConfig.id);
       activeConfig = {
         ...baseGameConfig,
@@ -852,1672 +1002,1924 @@
         typeof savedPrefs.swipeTrailEnabled === 'boolean' ? savedPrefs.swipeTrailEnabled : true;
       isPortraitTiltEnabled =
         typeof savedPrefs.runnerTiltEnabled === 'boolean' ? savedPrefs.runnerTiltEnabled : true;
+      isFpsGyroAimEnabled =
+        typeof savedPrefs.fpsGyroEnabled === 'boolean'
+          ? savedPrefs.fpsGyroEnabled
+          : baseGameConfig.gyroAimEnabled;
+      fpsTouchSensitivity =
+        typeof savedPrefs.fpsTouchSens === 'number' ? savedPrefs.fpsTouchSens : 1.4;
+      fpsGyroSensitivity =
+        typeof savedPrefs.fpsGyroSens === 'number'
+          ? savedPrefs.fpsGyroSens
+          : baseGameConfig.gyroAimSensitivity;
+
       applyDpadScale(savedPrefs.dpadScale !== undefined ? savedPrefs.dpadScale : 1);
 
       if (savedPrefs.steerMode === 'gyro' || savedPrefs.steerMode === 'arrows') {
         currentSteerMode = savedPrefs.steerMode;
       }
 
-      // Update game titles
+      // Sync labels
       if (arenaGameTitle) arenaGameTitle.textContent = activeConfig.title;
       if (dpadGameTitle) dpadGameTitle.textContent = activeConfig.title;
       if (oneBtnGameTitle) oneBtnGameTitle.textContent = activeConfig.title;
       if (jdGameTitle) jdGameTitle.textContent = activeConfig.title;
       if (gyroGameTitle) gyroGameTitle.textContent = activeConfig.title;
 
-      // Update per-game button labels
-      if (btnDockStartLabel) {
-        btnDockStartLabel.textContent = activeConfig.leftDockLabel;
-      } else if (btnDockStart) {
-        btnDockStart.textContent = activeConfig.leftDockLabel;
-      }
+      if (btnDockStartLabel) btnDockStartLabel.textContent = activeConfig.leftDockLabel;
+      if (btnDockActionLabel) btnDockActionLabel.textContent = activeConfig.rightDockLabel;
+      if (btnDpadStartLabel) btnDpadStartLabel.textContent = activeConfig.leftDockLabel;
+      if (btnDpadActionLabel) btnDpadActionLabel.textContent = activeConfig.rightDockLabel;
+      if (btnTiltStartLabel) btnTiltStartLabel.textContent = activeConfig.leftDockLabel;
+      if (btnTiltPowerupLabel) btnTiltPowerupLabel.textContent = activeConfig.rightDockLabel;
+      if (btnJdStartLabel) btnJdStartLabel.textContent = activeConfig.leftDockLabel;
 
-      if (btnDockActionLabel) {
-        btnDockActionLabel.textContent = activeConfig.rightDockLabel;
-      } else if (btnDockAction) {
-        btnDockAction.textContent = activeConfig.rightDockLabel;
-      }
+      if (gyroPedalRightLabel) gyroPedalRightLabel.textContent = activeConfig.rightPedalLabel;
+      if (arrowModeRightLabel) arrowModeRightLabel.textContent = activeConfig.rightPedalLabel;
 
-      if (btnOneBtnStartLabel) {
-        btnOneBtnStartLabel.textContent = activeConfig.startLabel;
-      }
-
-      if (btnJdStartLabel) {
-        btnJdStartLabel.textContent = activeConfig.leftDockLabel || 'START / RETRY';
-      }
-
-      if (oneBtnMainLabel) oneBtnMainLabel.textContent = activeConfig.primaryLabel;
-      if (oneBtnSubLabel) {
-        oneBtnSubLabel.textContent = `${String(activeConfig.primaryKey || 'SPACE').toUpperCase()} • ACTION`;
-      }
-
-      if (gyroPedalRightLabel) {
-        gyroPedalRightLabel.textContent = activeConfig.rightPedalLabel;
-      }
-      if (arrowModeRightLabel) {
-        arrowModeRightLabel.textContent = activeConfig.rightPedalLabel;
-      }
-
-      // Update per-game menu hints across all controller arenas
       if (swipeMenuHint) swipeMenuHint.textContent = activeConfig.menuHint;
       if (dpadMenuHint) dpadMenuHint.textContent = activeConfig.menuHint;
-      if (oneBtnMenuHint) oneBtnMenuHint.textContent = activeConfig.menuHint;
+      if (onebtnMenuHint) onebtnMenuHint.textContent = activeConfig.menuHint;
       if (jdMenuHint) jdMenuHint.textContent = activeConfig.menuHint;
       if (gyroMenuHint) gyroMenuHint.textContent = activeConfig.menuHint;
       if (arrowsMenuHint) arrowsMenuHint.textContent = activeConfig.menuHint;
       if (racerMenuHint) racerMenuHint.textContent = activeConfig.menuHint;
+      if (fpsMenuHint) fpsMenuHint.textContent = activeConfig.menuHint;
 
-      if (ingameDpadUpLabel) {
-        ingameDpadUpLabel.textContent =
-          activeConfig.keys.up === 'Space' ? 'JUMP / HOOK' : 'UP';
-      }
+      if (onebtnMainLabel) onebtnMainLabel.textContent = activeConfig.primaryLabel;
+      if (onebtnMainLabelRight) onebtnMainLabelRight.textContent = activeConfig.primaryLabel;
+      if (btnOnebtnStartLabel) btnOnebtnStartLabel.textContent = activeConfig.startLabel;
 
       gyroEngine.configure(activeConfig);
       if (incomingType === 'gyro-racer') {
-        const resolvedRacerAngle =
+        const initialRacerAngle =
           typeof savedPrefs.triggerAngleDeg === 'number'
-            ? clampTriggerAngleDeg(savedPrefs.triggerAngleDeg, 55)
-            : clampTriggerAngleDeg(activeConfig.deadzoneDeg || 16, 55);
-        applyTriggerAngle(resolvedRacerAngle, false);
+            ? savedPrefs.triggerAngleDeg
+            : Number(state.game.deadzoneDeg) || 16;
+        applyTriggerAngle(initialRacerAngle, false);
       } else if (incomingType === 'steer-2way' || incomingType === 'gyro-steer') {
-        const resolvedTriggerAngle =
+        const initialSteerAngle =
           typeof savedPrefs.triggerAngleDeg === 'number'
-            ? clampTriggerAngleDeg(savedPrefs.triggerAngleDeg, 65)
-            : loadSavedTriggerAngle(activeConfig.defaultTriggerAngleDeg);
-        applyTriggerAngle(resolvedTriggerAngle, false);
+            ? savedPrefs.triggerAngleDeg
+            : Number(state.game.defaultTriggerAngleDeg) || currentTriggerAngleDeg || 35;
+        applyTriggerAngle(initialSteerAngle, false);
       }
     }
 
-    if (typeof state.muted === 'boolean') {
-      isMuted = state.muted;
-      updateMuteButtonUI();
+    if (btnHwMute) {
+      btnHwMute.classList.toggle('is-muted', Boolean(state.muted));
     }
 
-    // Activate the appropriate view layer
-    viewLobby.classList.remove('is-active');
-    viewPlaying.classList.remove('is-active');
-    viewGyro.classList.remove('is-active');
-
-    if (state.mode !== 'playing') {
-      gyroEngine.stop();
-      if (steerModePicker) steerModePicker.classList.remove('is-open');
-      if (ctrlSettingsModal) {
-        ctrlSettingsModal.classList.remove('is-open');
-        ctrlSettingsModal.setAttribute('aria-hidden', 'true');
-      }
-      tryLockOrientation('portrait');
-      viewLobby.classList.add('is-active');
-      return;
-    }
-
+    currentHostMode = state.mode === 'playing' ? 'playing' : 'lobby';
     const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
 
-    if (cType === 'gyro-racer') {
-      tryLockOrientation('landscape');
-      viewGyro.classList.add('is-active');
-      applyRacerModeUI(true);
-    } else if (cType === 'steer-2way' || cType === 'gyro-steer') {
-      tryLockOrientation('landscape');
-      viewGyro.classList.add('is-active');
-      const savedPrefs = loadGamePrefs(activeConfig.id);
-      const preferredMode =
-        savedPrefs.steerMode ||
-        loadSavedSteerMode() ||
-        activeConfig.defaultSteerMode ||
-        'gyro';
-      applySteerModeUI(preferredMode, true);
-
-      // Show launch-time steering mode picker whenever entering a steer-2way game
-      if (
-        steerModePicker &&
-        activeConfig.promptModeOnLaunch !== false &&
-        (!wasGyroActive || Boolean(state.game))
-      ) {
-        steerModePicker.classList.add('is-open');
-      }
-    } else {
-      if (steerModePicker) steerModePicker.classList.remove('is-open');
-      tryLockOrientation('portrait');
-      viewPlaying.classList.add('is-active');
-
-      const isTiltSwipe = cType === 'tilt-swipe';
-      if (runnerLaneBar) {
-        runnerLaneBar.style.display = isTiltSwipe ? 'grid' : 'none';
-      }
+    if (currentHostMode === 'playing') {
+      // Toggle which cockpit inside #view-playing is visible
       if (swipeArena) {
-        swipeArena.classList.toggle('has-lane-bar', isTiltSwipe);
+        swipeArena.style.display = cType === 'swipe-4way' ? 'grid' : 'none';
       }
-      if (btnLaneRecenter) {
-        btnLaneRecenter.style.display = isTiltSwipe ? 'inline-flex' : 'none';
+      if (ingameDpadArena) {
+        ingameDpadArena.style.display = cType === 'dpad' ? 'grid' : 'none';
       }
-      if (btnTiltToggle) {
-        btnTiltToggle.style.display = isTiltSwipe ? 'inline-flex' : 'none';
-        btnTiltToggle.textContent = isPortraitTiltEnabled ? 'TILT: ON' : 'TILT: OFF';
-        btnTiltToggle.classList.toggle('is-on', isPortraitTiltEnabled);
+      if (oneButtonArena) {
+        oneButtonArena.style.display = cType === 'one-button' ? 'grid' : 'none';
       }
-      if (btnPortraitIosPerm) {
-        btnPortraitIosPerm.style.display =
-          isTiltSwipe && window.GyroSteeringController.needsIOSPermission()
-            ? 'inline-flex'
-            : 'none';
+      if (tiltSwipeArena) {
+        tiltSwipeArena.style.display = cType === 'tilt-swipe' ? 'grid' : 'none';
+      }
+      if (jumpDuckArena) {
+        jumpDuckArena.style.display = cType === 'jump-duck' ? 'grid' : 'none';
+      }
+      if (fpsClawArena) {
+        fpsClawArena.style.display = cType === 'fps-claw' ? 'block' : 'none';
       }
 
-      if (cType === 'jump-duck') {
-        gyroEngine.stop();
-        if (swipeArena) swipeArena.style.display = 'none';
-        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
-        if (oneButtonArena) oneButtonArena.style.display = 'none';
-        if (actionDock) actionDock.style.display = 'none';
-        if (oneButtonDock) oneButtonDock.style.display = 'none';
-        if (jumpDuckArena) jumpDuckArena.style.display = 'flex';
-        if (jumpDuckDock) jumpDuckDock.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY D-PAD ▶';
-      } else if (cType === 'one-button') {
-        gyroEngine.stop();
-        if (swipeArena) swipeArena.style.display = 'none';
-        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
-        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
-        if (actionDock) actionDock.style.display = 'none';
-        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
-        if (oneButtonArena) oneButtonArena.style.display = 'flex';
-        if (oneButtonDock) oneButtonDock.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY JUMP/DUCK ▶';
-        resizeOneBtnCanvas();
-      } else if (cType === 'dpad') {
-        gyroEngine.stop();
-        if (swipeArena) swipeArena.style.display = 'none';
-        if (oneButtonArena) oneButtonArena.style.display = 'none';
-        if (oneButtonDock) oneButtonDock.style.display = 'none';
-        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
-        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
-        if (ingameDpadArena) ingameDpadArena.style.display = 'flex';
-        if (actionDock) actionDock.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY GYRO WHEEL ▶';
-      } else if (isTiltSwipe) {
-        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
-        if (oneButtonArena) oneButtonArena.style.display = 'none';
-        if (oneButtonDock) oneButtonDock.style.display = 'none';
-        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
-        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
-        if (swipeArena) swipeArena.style.display = 'flex';
-        if (actionDock) actionDock.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY 1-BTN ▶';
-
-        gyroEngine.configure(activeConfig);
-        updateRunnerLaneBar(gyroEngine.currentLane);
-        if (isPortraitTiltEnabled) {
-          gyroEngine.start();
-        } else {
-          gyroEngine.stop();
-        }
-        resizeSwipeCanvas();
-      } else {
-        gyroEngine.stop();
-        if (ingameDpadArena) ingameDpadArena.style.display = 'none';
-        if (oneButtonArena) oneButtonArena.style.display = 'none';
-        if (oneButtonDock) oneButtonDock.style.display = 'none';
-        if (jumpDuckArena) jumpDuckArena.style.display = 'none';
-        if (jumpDuckDock) jumpDuckDock.style.display = 'none';
-        if (swipeArena) swipeArena.style.display = 'flex';
-        if (actionDock) actionDock.style.display = 'flex';
-        if (demoCycleModeBtn) demoCycleModeBtn.textContent = 'TRY TILT+SWIPE ▶';
-        resizeSwipeCanvas();
+      if (cType === 'tilt-swipe') {
+        updateRunnerLaneBar(0);
       }
-    }
-
-    if (ctrlSettingsModal && ctrlSettingsModal.classList.contains('is-open')) {
-      syncSettingsModalControls();
-    }
-  }
-
-  function updateMuteButtonUI() {
-    [btnHwMute, btnGyroMute].forEach((btn) => {
-      if (!btn) return;
-      btn.classList.toggle('is-muted', isMuted);
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // 4. Pairing Overlay & Demo Mode Switchers
-  // --------------------------------------------------------------------------
-  if (roomCodeInput) {
-    roomCodeInput.addEventListener('input', () => {
-      roomCodeInput.value = roomCodeInput.value
-        .toUpperCase()
-        .replace(/[^A-Z]/g, '')
-        .slice(0, 4);
-      pairingError.textContent = '';
-    });
-
-    roomCodeInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        submitRoomJoin();
+      if (cType === 'fps-claw') {
+        applyHudLayoutToLiveDom();
       }
-    });
-  }
 
-  function submitRoomJoin() {
-    requestScreenWakeLock();
-    pulseHaptic(25);
-    const code = (roomCodeInput.value || '').trim().toUpperCase();
-    roomCodeInput.blur();
-    transport.joinRoom(code);
-  }
-
-  if (btnConnectRoom) {
-    btnConnectRoom.addEventListener('click', submitRoomJoin);
-  }
-
-  if (btnDemoMode) {
-    btnDemoMode.addEventListener('click', () => {
-      requestScreenWakeLock();
-      pulseHaptic(25);
-      roomCodeInput.blur();
-      transport.enableDemoMode('lobby');
-    });
-  }
-
-  if (btnCancelPairing) {
-    btnCancelPairing.addEventListener('click', () => {
-      pulseHaptic(20);
-      roomCodeInput.blur();
-      pairingError.textContent = '';
-      pairingBackdrop.classList.remove('is-open');
-    });
-  }
-
-  if (lobbyRoomBadge) {
-    lobbyRoomBadge.addEventListener('click', () => {
-      pulseHaptic(20);
-      roomCodeInput.value = transport.roomCode === 'DEMO' ? '' : transport.roomCode;
-      if (btnCancelPairing) {
-        btnCancelPairing.style.display = transport.isPaired ? 'inline-block' : 'none';
-      }
-      pairingBackdrop.classList.add('is-open');
-    });
-  }
-
-  function launchDemoPreset(presetKey) {
-    pulseHaptic(25);
-    const gamePreset = DEMO_PRESETS[presetKey] || DEMO_PRESETS.swipe;
-    transport._applyRemoteState({
-      mode: 'playing',
-      game: gamePreset
-    });
-  }
-
-  if (demoSwitchToSwipeBtn) {
-    demoSwitchToSwipeBtn.addEventListener('click', () => launchDemoPreset('swipe'));
-  }
-  if (demoSwitchToOneBtn) {
-    demoSwitchToOneBtn.addEventListener('click', () => launchDemoPreset('onebtn'));
-  }
-  if (demoSwitchToDpadBtn) {
-    demoSwitchToDpadBtn.addEventListener('click', () => launchDemoPreset('dpad'));
-  }
-  if (demoSwitchToGyroBtn) {
-    demoSwitchToGyroBtn.addEventListener('click', () => launchDemoPreset('gyro'));
-  }
-  if (demoSwitchToRacerBtn) {
-    demoSwitchToRacerBtn.addEventListener('click', () => launchDemoPreset('racer'));
-  }
-  if (demoCycleModeBtn) {
-    demoCycleModeBtn.addEventListener('click', () => {
-      const cType = String(activeConfig.controllerType || '').toLowerCase();
-      if (cType === 'swipe-4way') {
-        launchDemoPreset('runner');
-      } else if (cType === 'tilt-swipe') {
-        launchDemoPreset('onebtn');
-      } else if (cType === 'one-button') {
-        launchDemoPreset('dino');
-      } else if (cType === 'jump-duck') {
-        launchDemoPreset('dpad');
-      } else {
-        launchDemoPreset('gyro');
-      }
-    });
-  }
-  if (demoGyroBackBtn) {
-    demoGyroBackBtn.addEventListener('click', () => {
-      pulseHaptic(25);
-      transport.setDemoViewMode('lobby');
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // 5. View A — Smart TV Navigation Remote (D-Pad + Swipe + OK / PLAY)
-  // --------------------------------------------------------------------------
-  const lastInputReadoutEl = document.getElementById('last-input-readout');
-  const lobbyStageEl = document.querySelector('#view-lobby .lobby-stage');
-  const lobbyDpadButtons = {
-    UP: document.getElementById('dpad-up'),
-    DOWN: document.getElementById('dpad-down'),
-    LEFT: document.getElementById('dpad-left'),
-    RIGHT: document.getElementById('dpad-right'),
-    OK: document.getElementById('dpad-ok')
-  };
-
-  function triggerLobbyNavAction(navAction) {
-    requestScreenWakeLock();
-    pulseHaptic(25);
-    transport.sendInput({ type: 'nav', action: navAction });
-
-    if (lastInputReadoutEl) {
-      lastInputReadoutEl.textContent =
-        navAction === 'OK'
-          ? 'LAUNCHING SELECTED GAME...'
-          : `TV NAV • ${navAction} • TAP OK TO LAUNCH`;
-    }
-
-    if (navAction === 'OK' && transport.isDemoMode) {
-      setTimeout(() => {
-        launchDemoPreset('swipe');
-      }, 140);
-    }
-  }
-
-  function bindLobbyDpadButton(element, navAction) {
-    if (!element) return;
-    let activePtrId = null;
-
-    element.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      try {
-        element.setPointerCapture(e.pointerId);
-      } catch (_e) {}
-      activePtrId = e.pointerId;
-      element.classList.add('is-pressed');
-      triggerLobbyNavAction(navAction);
-    });
-
-    const clearPress = (e) => {
-      if (activePtrId !== null && e && e.pointerId !== undefined && e.pointerId !== activePtrId) {
-        return;
-      }
-      activePtrId = null;
-      element.classList.remove('is-pressed');
-    };
-    element.addEventListener('pointerup', clearPress);
-    element.addEventListener('pointercancel', clearPress);
-    element.addEventListener('lostpointercapture', clearPress);
-  }
-
-  bindLobbyDpadButton(lobbyDpadButtons.UP, 'UP');
-  bindLobbyDpadButton(lobbyDpadButtons.DOWN, 'DOWN');
-  bindLobbyDpadButton(lobbyDpadButtons.LEFT, 'LEFT');
-  bindLobbyDpadButton(lobbyDpadButtons.RIGHT, 'RIGHT');
-  bindLobbyDpadButton(lobbyDpadButtons.OK, 'OK');
-
-  // Also support swiping Up/Down/Left/Right anywhere on the Lobby stage to browse TV games
-  if (lobbyStageEl) {
-    let lobbyPtrId = null;
-    let lobbyStartX = 0;
-    let lobbyStartY = 0;
-    let lobbySwiped = false;
-
-    lobbyStageEl.addEventListener('pointerdown', (e) => {
-      if (e.target && typeof e.target.closest === 'function' && e.target.closest('button')) {
-        return;
-      }
-      lobbyPtrId = e.pointerId;
-      lobbyStartX = e.clientX;
-      lobbyStartY = e.clientY;
-      lobbySwiped = false;
-    });
-
-    lobbyStageEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== lobbyPtrId || lobbySwiped) return;
-      const dx = e.clientX - lobbyStartX;
-      const dy = e.clientY - lobbyStartY;
-      if (Math.hypot(dx, dy) >= 28) {
-        lobbySwiped = true;
-        let dir = 'RIGHT';
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          dir = dx > 0 ? 'RIGHT' : 'LEFT';
-        } else {
-          dir = dy > 0 ? 'DOWN' : 'UP';
-        }
-        const btn = lobbyDpadButtons[dir];
-        if (btn) {
-          btn.classList.add('is-pressed');
-          setTimeout(() => btn.classList.remove('is-pressed'), 160);
-        }
-        triggerLobbyNavAction(dir);
-      }
-    });
-
-    const clearLobbySwipe = (e) => {
-      if (e && e.pointerId !== undefined && e.pointerId !== lobbyPtrId) return;
-      lobbyPtrId = null;
-      lobbySwiped = false;
-    };
-    lobbyStageEl.addEventListener('pointerup', clearLobbySwipe);
-    lobbyStageEl.addEventListener('pointercancel', clearLobbySwipe);
-  }
-
-  // --------------------------------------------------------------------------
-  // 6. Shared Hardware Utility Strip & Hold-Safe Buttons (Portrait & Landscape)
-  // --------------------------------------------------------------------------
-  function bindCommandButton(element, onFire) {
-    if (!element) return;
-    let activePtrId = null;
-    element.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      try {
-        element.setPointerCapture(e.pointerId);
-      } catch (_e) {}
-      activePtrId = e.pointerId;
-      requestScreenWakeLock();
-      element.classList.add('is-pressed');
-      pulseHaptic(25);
-      onFire();
-    });
-    const clear = (e) => {
-      if (activePtrId !== null && e && e.pointerId !== undefined && e.pointerId !== activePtrId) {
-        return;
-      }
-      activePtrId = null;
-      element.classList.remove('is-pressed');
-    };
-    element.addEventListener('pointerup', clear);
-    element.addEventListener('pointercancel', clear);
-    element.addEventListener('lostpointercapture', clear);
-  }
-
-  function handlePauseCommand() {
-    transport.sendInput({ type: 'releaseAll' });
-    transport.sendInput({ type: 'command', action: 'PAUSE' });
-  }
-
-  function handleMuteCommand() {
-    isMuted = !isMuted;
-    updateMuteButtonUI();
-    transport.sendInput({ type: 'command', action: 'MUTE', muted: isMuted });
-  }
-
-  function handleHomeCommand() {
-    transport.sendInput({ type: 'releaseAll' });
-    transport.sendInput({ type: 'command', action: 'HOME' });
-    if (transport.isDemoMode) {
-      transport.setDemoViewMode('lobby');
-    } else {
-      transport._applyRemoteState({ mode: 'lobby', game: null });
-    }
-  }
-
-  function handleStartTapCommand() {
-    if (String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe') {
-      gyroEngine.resetLaneCenter();
-    }
-    transport.sendInput({
-      type: 'startTap',
-      startTap: activeConfig.startTap || { x: 0.50, y: 0.75 }
-    });
-  }
-
-  // Portrait Tilt-Swipe utility buttons (#btn-lane-recenter, #btn-tilt-toggle, #btn-portrait-ios-perm)
-  bindCommandButton(btnLaneRecenter, () => {
-    gyroEngine.resetLaneCenter();
-  });
-
-  bindCommandButton(btnTiltToggle, () => {
-    isPortraitTiltEnabled = !isPortraitTiltEnabled;
-    saveGamePref({ runnerTiltEnabled: isPortraitTiltEnabled });
-    if (btnTiltToggle) {
-      btnTiltToggle.textContent = isPortraitTiltEnabled ? 'TILT: ON' : 'TILT: OFF';
-      btnTiltToggle.classList.toggle('is-on', isPortraitTiltEnabled);
-    }
-    if (String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe') {
-      if (isPortraitTiltEnabled) {
-        gyroEngine.resetLaneCenter();
-        gyroEngine.start();
-      } else {
-        gyroEngine.stop();
-      }
-    }
-  });
-
-  if (btnPortraitIosPerm) {
-    btnPortraitIosPerm.addEventListener('click', async () => {
-      pulseHaptic(25);
-      const granted = await gyroEngine.requestPermission();
-      if (granted) {
-        btnPortraitIosPerm.style.display = 'none';
-        if (
-          String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe' &&
-          isPortraitTiltEnabled
-        ) {
-          gyroEngine.start();
-        }
-      }
-    });
-  }
-
-  // Interactive tap on #runner-lane-bar segments for desktop preview testing of 3-lane stepping
-  [laneSegLeft, laneSegCenter, laneSegRight].forEach((segEl) => {
-    if (!segEl) return;
-    segEl.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      requestScreenWakeLock();
-      pulseHaptic(20);
-      const targetLane = Number(segEl.getAttribute('data-lane')) || 0;
-      const simulatedGamma = targetLane === -1 ? -22 : targetLane === 1 ? 22 : 0;
-      if (!gyroEngine.enabled && isPortraitTiltEnabled) {
-        gyroEngine.start();
-      }
-      gyroEngine.setManualTilt(simulatedGamma);
-    });
-  });
-
-  bindCommandButton(btnHwPause, handlePauseCommand);
-  bindCommandButton(btnGyroPause, handlePauseCommand);
-
-  bindCommandButton(btnHwMute, handleMuteCommand);
-  bindCommandButton(btnGyroMute, handleMuteCommand);
-
-  bindCommandButton(btnHwHome, handleHomeCommand);
-  bindCommandButton(btnGyroHome, handleHomeCommand);
-
-  bindCommandButton(btnDockStart, handleStartTapCommand);
-  bindCommandButton(btnOneBtnStart, handleStartTapCommand);
-  bindCommandButton(btnJdStart, handleStartTapCommand);
-  bindCommandButton(btnGyroStart, handleStartTapCommand);
-  bindCommandButton(btnArrowModeStart, handleStartTapCommand);
-  bindCommandButton(btnRacerReplay, handleStartTapCommand);
-
-  /**
-   * Binds a button that sends keyDown on pointerdown and keyUp on pointerup/cancel/lostpointercapture
-   * when holdMode is true (or discrete key when holdMode is false), using pointer capture and source
-   * deduplication so identical consecutive keyDown packets are never sent twice before a keyUp.
-   */
-  function bindHoldableKeyButton(element, resolveKeyFn, forceHoldMode = null) {
-    if (!element) return;
-    let isHolding = false;
-    let activeKey = null;
-    let capturedPointerId = null;
-
-    element.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      if (capturedPointerId !== null && capturedPointerId !== e.pointerId) {
-        return;
-      }
-      try {
-        element.setPointerCapture(e.pointerId);
-      } catch (_err) {}
-      capturedPointerId = e.pointerId;
-
-      requestScreenWakeLock();
-      element.classList.add('is-pressed');
-      pulseHaptic(25);
-
-      const targetKey = resolveKeyFn();
-      const useHold = forceHoldMode !== null ? forceHoldMode : Boolean(activeConfig.holdMode);
-
-      if (useHold) {
-        if (isHolding && activeKey === targetKey) {
-          return;
-        }
-        isHolding = true;
-        activeKey = targetKey;
-        transport.sendInput({ type: 'keyDown', key: targetKey });
-      } else {
-        transport.sendInput({ type: 'key', key: targetKey });
-      }
-    });
-
-    const releaseKey = (e) => {
+      // Prompt steering mode picker on first launch of steer-2way game
       if (
-        capturedPointerId !== null &&
-        e &&
-        e.pointerId !== undefined &&
-        e.pointerId !== capturedPointerId
+        (cType === 'steer-2way' || cType === 'gyro-steer') &&
+        activeConfig.promptModeOnLaunch &&
+        lastSteerPickerGameId !== activeConfig.id
       ) {
-        return;
+        lastSteerPickerGameId = activeConfig.id;
+        if (steerModePicker) steerModePicker.classList.add('is-open');
+      } else if (steerModePicker) {
+        steerModePicker.classList.remove('is-open');
       }
-      capturedPointerId = null;
-      element.classList.remove('is-pressed');
-      if (isHolding && activeKey) {
-        transport.sendInput({ type: 'keyUp', key: activeKey });
-      }
-      isHolding = false;
-      activeKey = null;
-    };
+    } else {
+      lastSteerPickerGameId = null;
+      if (steerModePicker) steerModePicker.classList.remove('is-open');
+    }
 
-    element.addEventListener('pointerup', releaseKey);
-    element.addEventListener('pointercancel', releaseKey);
-    element.addEventListener('lostpointercapture', releaseKey);
+    // Return to Gamepad tab when host mode changes (e.g. launching a game or returning to lobby)
+    if (activeTopTab === 'hud-editor') {
+      activeTopTab = 'gamepad';
+    }
+    activateTopTab(activeTopTab);
   }
 
-  // Action / B and SELECT / B support continuous hold (keyDown -> keyUp)
-  bindHoldableKeyButton(
-    btnDockAction,
-    () => (activeConfig.keys && activeConfig.keys.action) || 'Space',
-    true
-  );
-  bindHoldableKeyButton(
-    btnGyroBoost,
-    () => (activeConfig.keys && activeConfig.keys.boost) || 'Space',
-    true
-  );
-  bindHoldableKeyButton(
-    btnArrowModeBoost,
-    () => (activeConfig.keys && activeConfig.keys.boost) || 'Space',
-    true
-  );
-
-  // Mode B (steerMode === 'arrows') Left & Right Arrow Pedals (continuous hold keyDown/keyUp)
-  bindHoldableKeyButton(
-    btnSteerLeft,
-    () => (activeConfig.keys && activeConfig.keys.left) || 'ArrowLeft',
-    true
-  );
-  bindHoldableKeyButton(
-    btnSteerRight,
-    () => (activeConfig.keys && activeConfig.keys.right) || 'ArrowRight',
-    true
-  );
-
-  // Mode C (controllerType === 'gyro-racer') Multi-Touch Racing Pedals & Utility Buttons
-  bindHoldableKeyButton(
-    btnRacerGas,
-    () => (activeConfig.keys && activeConfig.keys.up) || 'ArrowUp',
-    true
-  );
-  bindHoldableKeyButton(
-    btnRacerBrake,
-    () => (activeConfig.keys && activeConfig.keys.down) || 'ArrowDown',
-    true
-  );
-  bindHoldableKeyButton(
-    btnRacerCam,
-    () => (activeConfig.keys && activeConfig.keys.camera) || 'c',
-    true
-  );
-  bindHoldableKeyButton(
-    btnRacerHorn,
-    () => (activeConfig.keys && activeConfig.keys.horn) || 'h',
-    true
-  );
-
-  // In-Game 4-Way Arcade D-Pad buttons (respects activeConfig.holdMode)
-  bindHoldableKeyButton(
-    document.getElementById('ingame-dpad-up'),
-    () => (activeConfig.keys && activeConfig.keys.up) || 'ArrowUp'
-  );
-  bindHoldableKeyButton(
-    document.getElementById('ingame-dpad-down'),
-    () => (activeConfig.keys && activeConfig.keys.down) || 'ArrowDown'
-  );
-  bindHoldableKeyButton(
-    document.getElementById('ingame-dpad-left'),
-    () => (activeConfig.keys && activeConfig.keys.left) || 'ArrowLeft'
-  );
-  bindHoldableKeyButton(
-    document.getElementById('ingame-dpad-right'),
-    () => (activeConfig.keys && activeConfig.keys.right) || 'ArrowRight'
-  );
-
-  // Dual-Thumb Split Jump & Duck Pedals (controllerType === 'jump-duck')
-  bindHoldableKeyButton(
-    btnJdDuck,
-    () => (activeConfig.keys && activeConfig.keys.down) || 'ArrowDown',
-    true
-  );
-  bindHoldableKeyButton(
-    btnJdJump,
-    () => (activeConfig.keys && activeConfig.keys.up) || 'ArrowUp',
-    true
-  );
-
   // --------------------------------------------------------------------------
-  // 7. View B3 — Landscape Steering Cockpit Controls (Mode Picker, Toggle, Bend Angle, iOS Perm, Dial Drag)
+  // 8. Steering Mode Picker & Wheel Touch-Test Handlers
   // --------------------------------------------------------------------------
-  function selectSteerModeFromPicker(chosenMode) {
-    requestScreenWakeLock();
-    pulseHaptic(25);
-    tryLockOrientation('landscape');
-    transport.sendInput({ type: 'releaseAll' });
-    if (steerModePicker) {
-      steerModePicker.classList.remove('is-open');
-    }
-    saveSteerMode(chosenMode);
-    saveGamePref({ steerMode: chosenMode });
-    const isActive = viewGyro ? viewGyro.classList.contains('is-active') : true;
-    applySteerModeUI(chosenMode, isActive);
+  if (btnSteerModeToggle) {
+    btnSteerModeToggle.addEventListener('click', () => {
+      triggerHaptic(14);
+      const nextMode = currentSteerMode === 'gyro' ? 'arrows' : 'gyro';
+      saveGamePrefs(activeConfig.id, { steerMode: nextMode });
+      applySteerModeUI(nextMode, viewGyro && viewGyro.classList.contains('is-active'));
+    });
   }
 
   if (btnPickGyro) {
-    btnPickGyro.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      selectSteerModeFromPicker('gyro');
+    btnPickGyro.addEventListener('click', async () => {
+      triggerHaptic(18);
+      if (steerModePicker) steerModePicker.classList.remove('is-open');
+      if (window.GyroSteeringController.needsIOSPermission()) {
+        const granted = await gyroEngine.requestPermission();
+        if (btnGyroIosPerm) {
+          btnGyroIosPerm.style.display = granted ? 'none' : 'flex';
+        }
+      }
+      saveGamePrefs(activeConfig.id, { steerMode: 'gyro' });
+      applySteerModeUI('gyro', true);
     });
   }
 
   if (btnPickArrows) {
-    btnPickArrows.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      selectSteerModeFromPicker('arrows');
+    btnPickArrows.addEventListener('click', () => {
+      triggerHaptic(18);
+      if (steerModePicker) steerModePicker.classList.remove('is-open');
+      saveGamePrefs(activeConfig.id, { steerMode: 'arrows' });
+      applySteerModeUI('arrows', true);
     });
   }
 
-  if (btnSteerModeToggle) {
-    btnSteerModeToggle.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      requestScreenWakeLock();
-      pulseHaptic(25);
-      // Immediately release any held steering keys when switching modes
-      transport.sendInput({ type: 'releaseAll' });
-      const nextMode = currentSteerMode === 'gyro' ? 'arrows' : 'gyro';
-      saveSteerMode(nextMode);
-      saveGamePref({ steerMode: nextMode });
-      const isActive = viewGyro ? viewGyro.classList.contains('is-active') : false;
-      applySteerModeUI(nextMode, isActive);
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // 7B. Context-Aware Controller Settings Gear Modal (#ctrl-settings-modal)
-  // --------------------------------------------------------------------------
-  function formatSwipeThresholdLabel(px) {
-    const val = Number(px) || 28;
-    if (val <= 20) return `${val}px • Hair-Trigger`;
-    if (val <= 34) return `${val}px • Balanced`;
-    return `${val}px • Deliberate`;
-  }
-
-  function updateTogglePillUI(pillEl, isOn) {
-    if (!pillEl) return;
-    pillEl.classList.toggle('is-on', Boolean(isOn));
-    pillEl.setAttribute('aria-pressed', isOn ? 'true' : 'false');
-    pillEl.textContent = isOn ? 'ON' : 'OFF';
-  }
-
-  function syncSettingsModalControls() {
-    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
-
-    const titleMap = {
-      'swipe-4way': 'SWIPE-4WAY SETTINGS',
-      'steer-2way': 'STEER-2WAY SETTINGS',
-      'gyro-steer': 'STEER-2WAY SETTINGS',
-      'gyro-racer': 'GYRO RACER SETTINGS',
-      'tilt-swipe': 'TILT-SWIPE SETTINGS',
-      dpad: 'ARCADE D-PAD SETTINGS',
-      'one-button': 'ONE-BUTTON SETTINGS',
-      'jump-duck': 'JUMP / DUCK SETTINGS'
-    };
-    if (settingsModalTitle) {
-      settingsModalTitle.textContent = titleMap[cType] || 'CONTROLLER SETTINGS';
-    }
-
-    if (settingsGroupSwipe) {
-      settingsGroupSwipe.style.display = cType === 'swipe-4way' ? 'flex' : 'none';
-    }
-    if (settingsGroupSteer) {
-      settingsGroupSteer.style.display =
-        cType === 'steer-2way' || cType === 'gyro-steer' || cType === 'gyro-racer'
-          ? 'flex'
-          : 'none';
-    }
-    if (settingsRowSteerMode) {
-      settingsRowSteerMode.style.display = cType === 'gyro-racer' ? 'none' : 'flex';
-    }
-    if (settingsGroupRunner) {
-      settingsGroupRunner.style.display = cType === 'tilt-swipe' ? 'flex' : 'none';
-    }
-    if (settingsGroupDpad) {
-      settingsGroupDpad.style.display = cType === 'dpad' ? 'flex' : 'none';
-    }
-    if (settingsGroupOneBtn) {
-      settingsGroupOneBtn.style.display = cType === 'one-button' ? 'flex' : 'none';
-    }
-
-    // 1. swipe-4way controls
-    const swipePx = Math.max(16, Math.min(50, Number(activeConfig.swipeThresholdPx) || 28));
-    if (setSwipeThreshold) setSwipeThreshold.value = String(swipePx);
-    if (valSwipeThreshold) valSwipeThreshold.textContent = formatSwipeThresholdLabel(swipePx);
-    updateTogglePillUI(setDoubleTap, isDoubleTapEnabled);
-    updateTogglePillUI(setSwipeTrail, isSwipeTrailEnabled);
-
-    // 2. steer-2way & gyro-racer controls
-    if (setSteerMode) {
-      setSteerMode.querySelectorAll('.seg-btn').forEach((btn) => {
-        btn.classList.toggle(
-          'is-active',
-          btn.getAttribute('data-steer-mode') === currentSteerMode
-        );
-      });
-    }
-    if (setSteerAngle) {
-      setSteerAngle.min = '10';
-      setSteerAngle.max = cType === 'gyro-racer' ? '55' : '65';
-      setSteerAngle.step = cType === 'gyro-racer' ? '1' : '5';
-      setSteerAngle.value = String(currentTriggerAngleDeg);
-    }
-    if (valSteerAngle) valSteerAngle.textContent = `${currentTriggerAngleDeg}°`;
-    if (steerAngleScaleHints) {
-      if (cType === 'gyro-racer') {
-        steerAngleScaleHints.innerHTML =
-          '<span>10° Quick Tilt</span><span>16° Highway Default</span><span>55° Deep Turn</span>';
-      } else {
-        steerAngleScaleHints.innerHTML =
-          '<span>10° Quick Tilt</span><span>35° Standard</span><span>65° Deep Bend</span>';
-      }
-    }
-
-    // 3. tilt-swipe controls
-    updateTogglePillUI(setRunnerTiltEnabled, isPortraitTiltEnabled);
-    const runnerAngle = Math.max(8, Math.min(30, Number(activeConfig.deadzoneDeg) || 14));
-    if (setRunnerTiltAngle) setRunnerTiltAngle.value = String(runnerAngle);
-    if (valRunnerTiltAngle) valRunnerTiltAngle.textContent = `${runnerAngle}°`;
-    const runnerSwipePx = Math.max(18, Math.min(48, Number(activeConfig.swipeThresholdPx) || 28));
-    if (setRunnerSwipeThreshold) setRunnerSwipeThreshold.value = String(runnerSwipePx);
-    if (valRunnerSwipeThreshold) valRunnerSwipeThreshold.textContent = `${runnerSwipePx}px`;
-
-    // 4. dpad controls
-    if (setDpadHold) {
-      const holdStr = activeConfig.holdMode ? 'true' : 'false';
-      setDpadHold.querySelectorAll('.seg-btn').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.getAttribute('data-hold-mode') === holdStr);
-      });
-    }
-    if (setDpadSize) {
-      const scaleStr = String(currentDpadScale);
-      setDpadSize.querySelectorAll('.seg-btn').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.getAttribute('data-dpad-scale') === scaleStr);
-      });
-    }
-
-    // 5. one-button controls
-    const oneBtnSwipePx = Math.max(22, Math.min(60, Number(activeConfig.swipeThresholdPx) || 32));
-    if (setOneBtnSwipe) setOneBtnSwipe.value = String(oneBtnSwipePx);
-    if (valOneBtnSwipe) valOneBtnSwipe.textContent = `${oneBtnSwipePx}px`;
-
-    // Shared Universal Footer — Haptic Level
-    if (setHapticLevel) {
-      const hapticStr = String(currentHapticMs);
-      setHapticLevel.querySelectorAll('.seg-btn').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.getAttribute('data-haptic-ms') === hapticStr);
-      });
-    }
-  }
-
-  function openControllerSettingsModal() {
-    if (!ctrlSettingsModal) return;
-    requestScreenWakeLock();
-    pulseHaptic(20);
-    // Safely release any held keys and pause gyro while tuning settings
-    transport.sendInput({ type: 'releaseAll' });
-    gyroEngine.stop();
-    syncSettingsModalControls();
-    ctrlSettingsModal.classList.add('is-open');
-    ctrlSettingsModal.setAttribute('aria-hidden', 'false');
-  }
-
-  function closeControllerSettingsModal() {
-    if (!ctrlSettingsModal || !ctrlSettingsModal.classList.contains('is-open')) return;
-    pulseHaptic(15);
-    ctrlSettingsModal.classList.remove('is-open');
-    ctrlSettingsModal.setAttribute('aria-hidden', 'true');
-
-    // Resume gyro if the active controller view uses motion sensors
-    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
-    const isGyroView = viewGyro && viewGyro.classList.contains('is-active');
-    const isPlayingView = viewPlaying && viewPlaying.classList.contains('is-active');
-    if (isGyroView && cType === 'gyro-racer') {
-      applyRacerModeUI(true);
-    } else if (isGyroView && (cType === 'steer-2way' || cType === 'gyro-steer')) {
-      applySteerModeUI(currentSteerMode, true);
-    } else if (isPlayingView && cType === 'tilt-swipe') {
-      if (isPortraitTiltEnabled) {
+  [btnGyroIosPerm, btnRacerIosPerm, btnPortraitIosPerm].forEach((permBtn) => {
+    if (!permBtn) return;
+    permBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const granted = await gyroEngine.requestPermission();
+      if (granted) {
+        permBtn.style.display = 'none';
         gyroEngine.start();
-      } else {
-        gyroEngine.stop();
-      }
-    }
-  }
-
-  bindCommandButton(btnControllerSettings, openControllerSettingsModal);
-  bindCommandButton(btnGyroSettings, openControllerSettingsModal);
-
-  if (btnCloseCtrlSettings) {
-    btnCloseCtrlSettings.addEventListener('click', () => {
-      closeControllerSettingsModal();
-    });
-  }
-
-  if (ctrlSettingsModal) {
-    ctrlSettingsModal.addEventListener('pointerdown', (e) => {
-      if (e.target === ctrlSettingsModal) {
-        e.preventDefault();
-        closeControllerSettingsModal();
       }
     });
-  }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ctrlSettingsModal && ctrlSettingsModal.classList.contains('is-open')) {
-      e.preventDefault();
-      closeControllerSettingsModal();
-    }
   });
 
-  // 1. swipe-4way listeners
-  if (setSwipeThreshold) {
-    setSwipeThreshold.addEventListener('input', () => {
-      const val = Number(setSwipeThreshold.value) || 28;
-      activeConfig.swipeThresholdPx = val;
-      if (valSwipeThreshold) valSwipeThreshold.textContent = formatSwipeThresholdLabel(val);
-      saveGamePref({ swipeThresholdPx: val });
+  // Allow dragging the steering dial in Demo or desktop preview
+  [gyroDialCircle, racerDialCircle].forEach((dialEl) => {
+    if (!dialEl) return;
+    let draggingDial = false;
+    const updateDialFromPointer = (clientX) => {
+      const rect = dialEl.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const norm = Math.max(-1, Math.min(1, (clientX - center) / (rect.width / 2)));
+      gyroEngine.setManualTilt(Math.round(norm * 75));
+    };
+    dialEl.addEventListener('pointerdown', (e) => {
+      if (e.target === btnGyroIosPerm || e.target === btnRacerIosPerm) return;
+      draggingDial = true;
+      updateDialFromPointer(e.clientX);
     });
+    window.addEventListener('pointermove', (e) => {
+      if (!draggingDial) return;
+      updateDialFromPointer(e.clientX);
+    });
+    window.addEventListener('pointerup', () => {
+      if (!draggingDial) return;
+      draggingDial = false;
+      gyroEngine.setManualTilt(0);
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // 9. Screen 1 — TV Lobby Navigation Remote (D-Pad + Swipe)
+  // --------------------------------------------------------------------------
+  function sendLobbyNav(action, buttonEl) {
+    triggerHaptic(15);
+    flashButtonPress(buttonEl, 130);
+    transport.sendInput({
+      type: 'nav',
+      action
+    });
+    if (lastInputReadout) {
+      lastInputReadout.textContent = `Sent: ${action}`;
+    }
   }
 
-  if (setDoubleTap) {
-    setDoubleTap.addEventListener('click', () => {
-      isDoubleTapEnabled = !isDoubleTapEnabled;
-      pulseHaptic(20);
-      updateTogglePillUI(setDoubleTap, isDoubleTapEnabled);
-      saveGamePref({ doubleTapEnabled: isDoubleTapEnabled });
+  [
+    [dpadUp, 'UP'],
+    [dpadDown, 'DOWN'],
+    [dpadLeft, 'LEFT'],
+    [dpadRight, 'RIGHT'],
+    [dpadOk, 'OK']
+  ].forEach(([btn, action]) => {
+    if (!btn) return;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      sendLobbyNav(action, btn);
     });
-  }
+  });
 
-  if (setSwipeTrail) {
-    setSwipeTrail.addEventListener('click', () => {
-      isSwipeTrailEnabled = !isSwipeTrailEnabled;
-      pulseHaptic(20);
-      updateTogglePillUI(setSwipeTrail, isSwipeTrailEnabled);
-      saveGamePref({ swipeTrailEnabled: isSwipeTrailEnabled });
-    });
-  }
-
-  // 2. steer-2way & gyro-racer listeners
-  if (setSteerMode) {
-    setSteerMode.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const chosen = btn.getAttribute('data-steer-mode') === 'arrows' ? 'arrows' : 'gyro';
-        pulseHaptic(20);
-        transport.sendInput({ type: 'releaseAll' });
-        saveSteerMode(chosen);
-        saveGamePref({ steerMode: chosen });
-        applySteerModeUI(chosen, false);
-        syncSettingsModalControls();
-      });
-    });
-  }
-
-  if (setSteerAngle) {
-    setSteerAngle.addEventListener('input', () => {
-      const val = Number(setSteerAngle.value) || 35;
-      const cType = String(activeConfig.controllerType || '').toLowerCase();
-      applyTriggerAngle(val, cType !== 'gyro-racer');
-      activeConfig.deadzoneDeg = currentTriggerAngleDeg;
-      saveGamePref({ triggerAngleDeg: currentTriggerAngleDeg, deadzoneDeg: currentTriggerAngleDeg });
-    });
-  }
-
-  // 3. tilt-swipe listeners
-  if (setRunnerTiltEnabled) {
-    setRunnerTiltEnabled.addEventListener('click', () => {
-      isPortraitTiltEnabled = !isPortraitTiltEnabled;
-      pulseHaptic(20);
-      updateTogglePillUI(setRunnerTiltEnabled, isPortraitTiltEnabled);
-      if (btnTiltToggle) {
-        btnTiltToggle.textContent = isPortraitTiltEnabled ? 'TILT: ON' : 'TILT: OFF';
-        btnTiltToggle.classList.toggle('is-on', isPortraitTiltEnabled);
+  // Lobby swipe gestures
+  let lobbyTouchStart = null;
+  if (viewLobby) {
+    viewLobby.addEventListener('pointerdown', (e) => {
+      if (
+        e.target.closest('button') ||
+        e.target.closest('#lobby-room-badge')
+      ) {
+        return;
       }
-      saveGamePref({ runnerTiltEnabled: isPortraitTiltEnabled });
+      lobbyTouchStart = { x: e.clientX, y: e.clientY };
+    });
+
+    viewLobby.addEventListener('pointerup', (e) => {
+      if (!lobbyTouchStart) return;
+      const dx = e.clientX - lobbyTouchStart.x;
+      const dy = e.clientY - lobbyTouchStart.y;
+      lobbyTouchStart = null;
+      if (Math.hypot(dx, dy) < 28) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        sendLobbyNav(dx > 0 ? 'RIGHT' : 'LEFT', dx > 0 ? dpadRight : dpadLeft);
+      } else {
+        sendLobbyNav(dy > 0 ? 'DOWN' : 'UP', dy > 0 ? dpadDown : dpadUp);
+      }
     });
   }
 
-  if (setRunnerTiltAngle) {
-    setRunnerTiltAngle.addEventListener('input', () => {
-      const val = Math.max(8, Math.min(30, Number(setRunnerTiltAngle.value) || 14));
-      activeConfig.deadzoneDeg = val;
-      gyroEngine.setTriggerAngle(val);
-      if (valRunnerTiltAngle) valRunnerTiltAngle.textContent = `${val}°`;
-      saveGamePref({ deadzoneDeg: val });
+  // --------------------------------------------------------------------------
+  // 10. Screen 2 — Ambidextrous 4-Way Swipe Pads (Left & Right Thumb Zones)
+  // --------------------------------------------------------------------------
+  const swipeRenderers = [];
+
+  function attachSwipePad(padEl, canvasEl, guidesMap) {
+    if (!padEl || !canvasEl) return;
+    const ctx = canvasEl.getContext('2d');
+    const trailPoints = [];
+    const particles = [];
+    let animFrame = null;
+
+    function resize() {
+      const rect = padEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasEl.width = rect.width * dpr;
+      canvasEl.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    swipeRenderers.push(resize);
+
+    function spawnBurst(x, y) {
+      if (!isSwipeTrailEnabled) return;
+      for (let i = 0; i < 10; i++) {
+        const angle = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.3;
+        const speed = 1.6 + Math.random() * 2.6;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: 1
+        });
+      }
+      startRenderLoop();
+    }
+
+    function renderFrame() {
+      const now = performance.now();
+      const width = canvasEl.clientWidth;
+      const height = canvasEl.clientHeight;
+      ctx.clearRect(0, 0, width, height);
+
+      while (trailPoints.length > 0 && now - trailPoints[0].t > 160) {
+        trailPoints.shift();
+      }
+
+      if (isSwipeTrailEnabled && trailPoints.length >= 2) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.shadowColor = '#00E5FF';
+        ctx.shadowBlur = 14;
+        for (let i = 1; i < trailPoints.length; i++) {
+          const p0 = trailPoints[i - 1];
+          const p1 = trailPoints[i];
+          const age = (now - p1.t) / 160;
+          const alpha = Math.max(0, 1 - age);
+          ctx.strokeStyle = `rgba(0, 229, 255, ${alpha.toFixed(2)})`;
+          ctx.lineWidth = 3 + (1 - age) * 3;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.life -= 0.075;
+        if (pt.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.fillStyle = `rgba(0, 229, 255, ${pt.life.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 2.2 * pt.life, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (trailPoints.length > 0 || particles.length > 0) {
+        animFrame = requestAnimationFrame(renderFrame);
+      } else {
+        animFrame = null;
+      }
+    }
+
+    function startRenderLoop() {
+      if (!animFrame) {
+        animFrame = requestAnimationFrame(renderFrame);
+      }
+    }
+
+    function flashGuide(dir) {
+      Object.values(guidesMap).forEach((el) => {
+        if (el) el.classList.remove('is-flashed');
+      });
+      const target = guidesMap[dir];
+      if (target) {
+        target.classList.add('is-flashed');
+        setTimeout(() => target.classList.remove('is-flashed'), 180);
+      }
+    }
+
+    let swipeState = null;
+    let lastTapTs = 0;
+
+    padEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try {
+        padEl.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      const rect = padEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      swipeState = {
+        pointerId: e.pointerId,
+        anchorX: x,
+        anchorY: y,
+        startTime: performance.now(),
+        swipedInGesture: false
+      };
+
+      if (isSwipeTrailEnabled) {
+        trailPoints.push({ x, y, t: performance.now() });
+        startRenderLoop();
+      }
+    });
+
+    padEl.addEventListener('pointermove', (e) => {
+      if (!swipeState || e.pointerId !== swipeState.pointerId) return;
+      const rect = padEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      if (isSwipeTrailEnabled) {
+        trailPoints.push({ x, y, t: performance.now() });
+        startRenderLoop();
+      }
+
+      const dx = x - swipeState.anchorX;
+      const dy = y - swipeState.anchorY;
+      const dist = Math.hypot(dx, dy);
+      const threshold = activeConfig.swipeThresholdPx || 28;
+
+      if (dist >= threshold) {
+        let dir = 'UP';
+        let keyToFire = activeConfig.keys.up || 'ArrowUp';
+        if (Math.abs(dx) > Math.abs(dy)) {
+          if (dx > 0) {
+            dir = 'RIGHT';
+            keyToFire = activeConfig.keys.right || 'ArrowRight';
+          } else {
+            dir = 'LEFT';
+            keyToFire = activeConfig.keys.left || 'ArrowLeft';
+          }
+        } else if (dy > 0) {
+          dir = 'DOWN';
+          keyToFire = activeConfig.keys.down || 'ArrowDown';
+        }
+
+        triggerHaptic(15);
+        transport.sendInput({ type: 'key', key: keyToFire });
+        flashGuide(dir);
+        spawnBurst(x, y);
+
+        swipeState.anchorX = x;
+        swipeState.anchorY = y;
+        swipeState.swipedInGesture = true;
+      }
+    });
+
+    const endGesture = (e) => {
+      if (!swipeState || e.pointerId !== swipeState.pointerId) return;
+      const elapsed = performance.now() - swipeState.startTime;
+      const wasTap = !swipeState.swipedInGesture && elapsed < 240;
+      const tapX = swipeState.anchorX;
+      const tapY = swipeState.anchorY;
+      swipeState = null;
+
+      if (wasTap && isDoubleTapEnabled) {
+        const now = performance.now();
+        if (now - lastTapTs <= 260) {
+          lastTapTs = 0;
+          triggerHaptic(22);
+          transport.sendInput({
+            type: 'key',
+            key: activeConfig.doubleTapKey || 'Space'
+          });
+          spawnBurst(tapX, tapY);
+        } else {
+          lastTapTs = now;
+        }
+      }
+    };
+
+    padEl.addEventListener('pointerup', endGesture);
+    padEl.addEventListener('pointercancel', endGesture);
+  }
+
+  attachSwipePad(swipePadLeft, swipeCanvasLeft, guidesLeftPad);
+  attachSwipePad(swipePadRight, swipeCanvasRight, guidesRightPad);
+
+  // --------------------------------------------------------------------------
+  // 11. Screen 3 — Split-Thumb Arcade D-Pad (Crossy Road pulse / Level Devil hold)
+  // --------------------------------------------------------------------------
+  const activeDpadPointers = new Map();
+
+  [
+    [ingameDpadUp, 'up', 'ArrowUp'],
+    [ingameDpadDown, 'down', 'ArrowDown'],
+    [ingameDpadLeft, 'left', 'ArrowLeft'],
+    [ingameDpadRight, 'right', 'ArrowRight']
+  ].forEach(([btn, keyProp, fallbackKey]) => {
+    if (!btn) return;
+
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      const targetKey = activeConfig.keys[keyProp] || fallbackKey;
+      triggerHaptic(14);
+      btn.classList.add('is-pressed');
+
+      if (activeConfig.holdMode) {
+        activeDpadPointers.set(e.pointerId, { btn, key: targetKey });
+        transport.sendInput({ type: 'keyDown', key: targetKey });
+      } else {
+        transport.sendInput({ type: 'key', key: targetKey });
+        setTimeout(() => btn.classList.remove('is-pressed'), 130);
+      }
+    });
+
+    const releaseDpad = (e) => {
+      const held = activeDpadPointers.get(e.pointerId);
+      if (held) {
+        activeDpadPointers.delete(e.pointerId);
+        held.btn.classList.remove('is-pressed');
+        transport.sendInput({ type: 'keyUp', key: held.key });
+      } else {
+        btn.classList.remove('is-pressed');
+      }
+    };
+
+    btn.addEventListener('pointerup', releaseDpad);
+    btn.addEventListener('pointercancel', releaseDpad);
+  });
+
+  // --------------------------------------------------------------------------
+  // 12. Screen 5 — Two-Sided One-Button Pads (Hold Action + Swipe Menu Arrows)
+  // --------------------------------------------------------------------------
+  function attachOneButtonPad(padEl, canvasEl) {
+    if (!padEl) return;
+    let state = null;
+
+    if (canvasEl) {
+      swipeRenderers.push(() => {
+        const rect = padEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvasEl.width = rect.width * dpr;
+        canvasEl.height = rect.height * dpr;
+      });
+    }
+
+    padEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try {
+        padEl.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      const primaryKey =
+        activeConfig.primaryKey || activeConfig.keys.action || 'Space';
+      triggerHaptic(15);
+      padEl.classList.add('is-holding');
+      transport.sendInput({ type: 'keyDown', key: primaryKey });
+
+      state = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        holdingKey: primaryKey,
+        swipedMenuArrow: false
+      };
+    });
+
+    padEl.addEventListener('pointermove', (e) => {
+      if (!state || e.pointerId !== state.pointerId || state.swipedMenuArrow) return;
+      const dx = e.clientX - state.startX;
+      const dy = e.clientY - state.startY;
+      const dist = Math.hypot(dx, dy);
+      const threshold = activeConfig.swipeThresholdPx || 32;
+
+      if (dist >= threshold) {
+        state.swipedMenuArrow = true;
+        if (state.holdingKey) {
+          transport.sendInput({ type: 'keyUp', key: state.holdingKey });
+          state.holdingKey = null;
+        }
+        padEl.classList.remove('is-holding');
+
+        let arrowKey = activeConfig.keys.up || 'ArrowUp';
+        let dir = 'UP';
+        if (Math.abs(dx) > Math.abs(dy)) {
+          if (dx > 0) {
+            arrowKey = activeConfig.keys.right || 'ArrowRight';
+            dir = 'RIGHT';
+          } else {
+            arrowKey = activeConfig.keys.left || 'ArrowLeft';
+            dir = 'LEFT';
+          }
+        } else if (dy > 0) {
+          arrowKey = activeConfig.keys.down || 'ArrowDown';
+          dir = 'DOWN';
+        }
+
+        triggerHaptic(14);
+        transport.sendInput({ type: 'key', key: arrowKey });
+        const guideEl = onebtnGuides[dir];
+        if (guideEl) {
+          guideEl.classList.add('is-flashed');
+          setTimeout(() => guideEl.classList.remove('is-flashed'), 180);
+        }
+      }
+    });
+
+    const releaseOneBtn = (e) => {
+      if (!state || e.pointerId !== state.pointerId) return;
+      if (state.holdingKey) {
+        transport.sendInput({ type: 'keyUp', key: state.holdingKey });
+      }
+      padEl.classList.remove('is-holding');
+      state = null;
+    };
+
+    padEl.addEventListener('pointerup', releaseOneBtn);
+    padEl.addEventListener('pointercancel', releaseOneBtn);
+  }
+
+  attachOneButtonPad(onebtnPadLeft, onebtnCanvasLeft);
+  attachOneButtonPad(onebtnPadRight, onebtnCanvasRight);
+
+  // --------------------------------------------------------------------------
+  // 13. Screen 6 — 3-Lane Tilt + Pad (Temple Run 2: SLIDE ▼ + Tilt Bar + JUMP ▲)
+  // --------------------------------------------------------------------------
+  function bindTiltPadButton(btn, defaultKeyProp, fallbackKey) {
+    if (!btn) return;
+    let startPt = null;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerHaptic(15);
+      flashButtonPress(btn, 140);
+      const targetKey = activeConfig.keys[defaultKeyProp] || fallbackKey;
+      transport.sendInput({ type: 'key', key: targetKey });
+      startPt = { x: e.clientX, y: e.clientY, swiped: false };
+    });
+    btn.addEventListener('pointermove', (e) => {
+      if (!startPt || startPt.swiped) return;
+      const dx = e.clientX - startPt.x;
+      const dy = e.clientY - startPt.y;
+      if (Math.hypot(dx, dy) >= (activeConfig.swipeThresholdPx || 28)) {
+        startPt.swiped = true;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          const turnKey =
+            dx > 0
+              ? activeConfig.keys.right || 'ArrowRight'
+              : activeConfig.keys.left || 'ArrowLeft';
+          gyroEngine.suppressLaneSteps(400);
+          transport.sendInput({ type: 'key', key: turnKey });
+        }
+      }
+    });
+    btn.addEventListener('pointerup', () => {
+      startPt = null;
     });
   }
 
-  if (setRunnerSwipeThreshold) {
-    setRunnerSwipeThreshold.addEventListener('input', () => {
-      const val = Math.max(18, Math.min(48, Number(setRunnerSwipeThreshold.value) || 28));
-      activeConfig.swipeThresholdPx = val;
-      if (valRunnerSwipeThreshold) valRunnerSwipeThreshold.textContent = `${val}px`;
-      saveGamePref({ swipeThresholdPx: val });
-    });
-  }
+  bindTiltPadButton(btnTiltSlide, 'down', 'ArrowDown');
+  bindTiltPadButton(btnTiltJump, 'up', 'ArrowUp');
 
-  if (btnRunnerResyncLane) {
-    btnRunnerResyncLane.addEventListener('click', () => {
-      pulseHaptic(25);
+  if (runnerLaneBar) {
+    runnerLaneBar.addEventListener('click', () => {
+      triggerHaptic(14);
       gyroEngine.resetLaneCenter();
       updateRunnerLaneBar(0);
     });
   }
 
-  // 4. dpad listeners
-  if (setDpadHold) {
-    setDpadHold.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextHold = btn.getAttribute('data-hold-mode') === 'true';
-        pulseHaptic(20);
-        transport.sendInput({ type: 'releaseAll' });
-        activeConfig.holdMode = nextHold;
-        saveGamePref({ holdMode: nextHold });
-        syncSettingsModalControls();
-      });
-    });
-  }
+  // --------------------------------------------------------------------------
+  // 14. Screen 8 — Split Jump & Duck (Dino Game)
+  // --------------------------------------------------------------------------
+  function bindHoldPedal(btn, keyResolver, activeClass = 'is-holding') {
+    if (!btn) return;
+    let activeKey = null;
 
-  if (setDpadSize) {
-    setDpadSize.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextScale = Number(btn.getAttribute('data-dpad-scale')) || 1;
-        pulseHaptic(20);
-        applyDpadScale(nextScale);
-        saveGamePref({ dpadScale: currentDpadScale });
-        syncSettingsModalControls();
-      });
-    });
-  }
-
-  // 5. one-button listeners
-  if (setOneBtnSwipe) {
-    setOneBtnSwipe.addEventListener('input', () => {
-      const val = Math.max(22, Math.min(60, Number(setOneBtnSwipe.value) || 32));
-      activeConfig.swipeThresholdPx = val;
-      if (valOneBtnSwipe) valOneBtnSwipe.textContent = `${val}px`;
-      saveGamePref({ swipeThresholdPx: val });
-    });
-  }
-
-  // Shared Universal Footer — Haptic Level & Reset to Game Defaults
-  if (setHapticLevel) {
-    setHapticLevel.querySelectorAll('.seg-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ms = Number(btn.getAttribute('data-haptic-ms'));
-        saveHapticMs(ms);
-        pulseHaptic(25);
-        syncSettingsModalControls();
-      });
-    });
-  }
-
-  if (btnResetCtrlSettings) {
-    btnResetCtrlSettings.addEventListener('click', () => {
-      clearGamePrefs(activeConfig.id);
-      activeConfig = {
-        ...rawGameDefaults,
-        startTap: { ...rawGameDefaults.startTap },
-        keys: { ...rawGameDefaults.keys }
-      };
-      isDoubleTapEnabled = true;
-      isSwipeTrailEnabled = true;
-      isPortraitTiltEnabled = true;
-      applyDpadScale(1);
-
-      const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
-      if (cType === 'gyro-racer') {
-        gyroEngine.configure(activeConfig);
-        applyTriggerAngle(activeConfig.deadzoneDeg || 16, false);
-        applyRacerModeUI(false);
-      } else if (cType === 'steer-2way' || cType === 'gyro-steer') {
-        currentSteerMode = activeConfig.defaultSteerMode || 'gyro';
-        saveSteerMode(currentSteerMode);
-        applyTriggerAngle(activeConfig.defaultTriggerAngleDeg || 35, true);
-        applySteerModeUI(currentSteerMode, false);
-      } else if (cType === 'tilt-swipe') {
-        gyroEngine.configure(activeConfig);
-        gyroEngine.resetLaneCenter();
-        updateRunnerLaneBar(0);
-        if (btnTiltToggle) {
-          btnTiltToggle.textContent = 'TILT: ON';
-          btnTiltToggle.classList.add('is-on');
-        }
-      }
-
-      pulseHaptic(25);
-      syncSettingsModalControls();
-    });
-  }
-
-  [btnGyroIosPerm, btnRacerIosPerm].forEach((permBtn) => {
-    if (!permBtn) return;
-    permBtn.addEventListener('click', async () => {
-      pulseHaptic(25);
-      const granted = await gyroEngine.requestPermission();
-      if (granted) {
-        if (btnGyroIosPerm) btnGyroIosPerm.style.display = 'none';
-        if (btnRacerIosPerm) btnRacerIosPerm.style.display = 'none';
-        const cType = String(activeConfig.controllerType || '').toLowerCase();
-        if (cType === 'gyro-racer' || currentSteerMode === 'gyro') {
-          gyroEngine.start();
-        }
-      }
-    });
-  });
-
-  // Interactive drag on the 156px & 136px attitude dials for desktop preview testing (-90° to +90°)
-  [gyroDialCircle, racerDialCircle].forEach((dialEl) => {
-    if (!dialEl) return;
-    let dialPointerId = null;
-    let dialStartX = 0;
-
-    dialEl.addEventListener('pointerdown', (e) => {
-      if (e.target === btnGyroIosPerm || e.target === btnRacerIosPerm) return;
+    btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       try {
-        dialEl.setPointerCapture(e.pointerId);
-      } catch (_e) {}
-      dialPointerId = e.pointerId;
-      dialStartX = e.clientX;
+        btn.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      activeKey = keyResolver();
+      triggerHaptic(14);
+      btn.classList.add(activeClass);
+      transport.sendInput({ type: 'keyDown', key: activeKey });
     });
 
-    dialEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== dialPointerId) return;
-      const dx = e.clientX - dialStartX;
-      const simulatedDeg = Math.max(-90, Math.min(90, Math.round(dx * 0.9)));
-      gyroEngine.setManualTilt(simulatedDeg);
-    });
-
-    const endDialDrag = (e) => {
-      if (e.pointerId !== dialPointerId) return;
-      dialPointerId = null;
-      gyroEngine.setManualTilt(0);
+    const release = () => {
+      if (!activeKey) return;
+      const k = activeKey;
+      activeKey = null;
+      btn.classList.remove(activeClass);
+      transport.sendInput({ type: 'keyUp', key: k });
     };
 
-    dialEl.addEventListener('pointerup', endDialDrag);
-    dialEl.addEventListener('pointercancel', endDialDrag);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+  }
+
+  bindHoldPedal(btnJdDuck, () => activeConfig.keys.down || 'ArrowDown');
+  bindHoldPedal(btnJdJump, () => activeConfig.keys.up || 'ArrowUp');
+
+  // Steering & Racing Pedals
+  bindHoldPedal(btnSteerLeft, () => activeConfig.keys.left || 'ArrowLeft');
+  bindHoldPedal(btnSteerRight, () => activeConfig.keys.right || 'ArrowRight');
+  bindHoldPedal(btnRacerBrake, () => activeConfig.keys.down || 'ArrowDown');
+  bindHoldPedal(btnRacerGas, () => activeConfig.keys.up || 'ArrowUp');
+  bindHoldPedal(btnRacerHorn, () => activeConfig.keys.horn || 'h', 'is-pressed');
+
+  if (btnRacerCam) {
+    btnRacerCam.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerHaptic(14);
+      flashButtonPress(btnRacerCam, 130);
+      transport.sendInput({
+        type: 'key',
+        key: activeConfig.keys.camera || 'c'
+      });
+    });
+  }
+
+  // Start / Play / Action Triggers across all profiles
+  function triggerStartTap(btn) {
+    triggerHaptic(18);
+    flashButtonPress(btn, 140);
+    if (String(activeConfig.controllerType).toLowerCase() === 'tilt-swipe') {
+      gyroEngine.resetLaneCenter();
+      updateRunnerLaneBar(0);
+    }
+    transport.sendInput({
+      type: 'startTap',
+      startTap: activeConfig.startTap || { x: 0.5, y: 0.75 }
+    });
+  }
+
+  function triggerSecondaryAction(btn) {
+    triggerHaptic(18);
+    flashButtonPress(btn, 140);
+    const key =
+      activeConfig.keys.action ||
+      activeConfig.keys.boost ||
+      activeConfig.doubleTapKey ||
+      'Space';
+    transport.sendInput({ type: 'key', key });
+  }
+
+  [
+    btnDockStart,
+    btnDpadStart,
+    btnOnebtnStart,
+    btnTiltStart,
+    btnJdStart,
+    btnGyroStart,
+    btnArrowModeStart,
+    btnRacerReplay
+  ].forEach((btn) => {
+    if (!btn) return;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerStartTap(btn);
+    });
+  });
+
+  [
+    btnDockAction,
+    btnDpadAction,
+    btnTiltPowerup,
+    btnGyroBoost,
+    btnArrowModeBoost
+  ].forEach((btn) => {
+    if (!btn) return;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerSecondaryAction(btn);
+    });
   });
 
   // --------------------------------------------------------------------------
-  // 8. View B4 — One-Button Giant Tap/Hold Pad + Swipe-for-Menu-Arrows Engine
+  // 15. Screen 10 — 3-Finger Claw FPS Shooter (WASD Analog Stick + Touch-Look Aim + Claw Fire)
   // --------------------------------------------------------------------------
-  const oneBtnCtx = oneBtnCanvas ? oneBtnCanvas.getContext('2d') : null;
-  let oneBtnCanvasW = 0;
-  let oneBtnCanvasH = 0;
+  const activeWasdKeys = new Set();
 
-  function resizeOneBtnCanvas() {
-    if (!oneButtonArena || !oneBtnCanvas) return;
-    const rect = oneButtonArena.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    oneBtnCanvasW = rect.width;
-    oneBtnCanvasH = rect.height;
-    oneBtnCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    oneBtnCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
-    if (oneBtnCtx) {
-      oneBtnCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-  }
+  function updateWasdHeldKeys(nextKeysSet) {
+    const kUp = activeConfig.keys.up || 'w';
+    const kDown = activeConfig.keys.down || 's';
+    const kLeft = activeConfig.keys.left || 'a';
+    const kRight = activeConfig.keys.right || 'd';
 
-  window.addEventListener('resize', resizeOneBtnCanvas);
-  setTimeout(resizeOneBtnCanvas, 60);
-
-  const oneBtnTrails = [];
-  const oneBtnRipples = [];
-  let oneBtnRafId = null;
-
-  function scheduleOneBtnRender() {
-    if (oneBtnRafId === null) {
-      oneBtnRafId = requestAnimationFrame(renderOneBtnCanvas);
-    }
-  }
-
-  function addOneBtnTrailPoint(x, y) {
-    oneBtnTrails.push({ x, y, life: 1.0 });
-    if (oneBtnTrails.length > 26) {
-      oneBtnTrails.shift();
-    }
-    scheduleOneBtnRender();
-  }
-
-  function spawnOneBtnShockwave(x, y) {
-    oneBtnRipples.push({ x, y, radius: 18, life: 1.0 });
-    scheduleOneBtnRender();
-  }
-
-  function renderOneBtnCanvas() {
-    oneBtnRafId = null;
-    if (oneBtnCtx && oneBtnCanvasW > 0 && oneBtnCanvasH > 0) {
-      oneBtnCtx.clearRect(0, 0, oneBtnCanvasW, oneBtnCanvasH);
-
-      if (oneBtnTrails.length > 1) {
-        oneBtnCtx.save();
-        oneBtnCtx.lineCap = 'round';
-        oneBtnCtx.lineJoin = 'round';
-        for (let i = 1; i < oneBtnTrails.length; i++) {
-          const p0 = oneBtnTrails[i - 1];
-          const p1 = oneBtnTrails[i];
-          const alpha = Math.max(0, p1.life);
-          oneBtnCtx.beginPath();
-          oneBtnCtx.moveTo(p0.x, p0.y);
-          oneBtnCtx.lineTo(p1.x, p1.y);
-          oneBtnCtx.strokeStyle = `rgba(0, 229, 255, ${alpha * 0.9})`;
-          oneBtnCtx.lineWidth = 3 + alpha * 5;
-          oneBtnCtx.shadowColor = '#00E5FF';
-          oneBtnCtx.shadowBlur = 16;
-          oneBtnCtx.stroke();
-        }
-        oneBtnCtx.restore();
-      }
-
-      for (let i = oneBtnTrails.length - 1; i >= 0; i--) {
-        oneBtnTrails[i].life -= 0.08;
-        if (oneBtnTrails[i].life <= 0) oneBtnTrails.splice(i, 1);
-      }
-
-      for (let i = oneBtnRipples.length - 1; i >= 0; i--) {
-        const r = oneBtnRipples[i];
-        oneBtnCtx.save();
-        oneBtnCtx.beginPath();
-        oneBtnCtx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
-        oneBtnCtx.strokeStyle = `rgba(0, 229, 255, ${r.life * 0.85})`;
-        oneBtnCtx.lineWidth = 3;
-        oneBtnCtx.shadowColor = '#00E5FF';
-        oneBtnCtx.shadowBlur = 16;
-        oneBtnCtx.stroke();
-        oneBtnCtx.restore();
-
-        r.radius += 4.2;
-        r.life -= 0.065;
-        if (r.life <= 0) oneBtnRipples.splice(i, 1);
+    const allMoveKeys = [kUp, kDown, kLeft, kRight];
+    for (const k of allMoveKeys) {
+      if (activeWasdKeys.has(k) && !nextKeysSet.has(k)) {
+        activeWasdKeys.delete(k);
+        transport.sendInput({ type: 'keyUp', key: k });
       }
     }
-
-    if (oneBtnTrails.length > 0 || oneBtnRipples.length > 0) {
-      scheduleOneBtnRender();
+    for (const k of nextKeysSet) {
+      if (!activeWasdKeys.has(k)) {
+        activeWasdKeys.add(k);
+        transport.sendInput({ type: 'keyDown', key: k });
+      }
     }
   }
 
-  function flashOneBtnChevron(guideKey) {
-    Object.values(oneBtnGuides).forEach((el) => {
-      if (el) el.classList.remove('is-flashed');
-    });
-    if (guideKey && oneBtnGuides[guideKey]) {
-      oneBtnGuides[guideKey].classList.add('is-flashed');
-      setTimeout(() => {
-        if (oneBtnGuides[guideKey]) {
-          oneBtnGuides[guideKey].classList.remove('is-flashed');
-        }
-      }, 320);
+  function releaseAllWasd() {
+    if (activeWasdKeys.size === 0) return;
+    for (const k of activeWasdKeys) {
+      transport.sendInput({ type: 'keyUp', key: k });
     }
+    activeWasdKeys.clear();
   }
 
-  if (oneButtonArena) {
-    let oneBtnPointerId = null;
-    let oneBtnStartX = 0;
-    let oneBtnStartY = 0;
-    let isPrimaryHeld = false;
-    let heldPrimaryKey = 'Space';
-    let swipeTriggered = false;
+  // Virtual Analog Joystick (#fps-joystick-well)
+  if (fpsJoystickWell && fpsJoystickKnob) {
+    let joyPointerId = null;
 
-    oneButtonArena.addEventListener('pointerdown', (e) => {
+    const handleJoystickMove = (clientX, clientY) => {
+      const rect = fpsJoystickWell.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxRadius = Math.max(24, rect.width * 0.31);
+
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+
+      fpsJoystickKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+
+      const nextSet = new Set();
+      const deadzonePx = maxRadius * 0.26;
+      if (dist >= deadzonePx) {
+        const kUp = activeConfig.keys.up || 'w';
+        const kDown = activeConfig.keys.down || 's';
+        const kLeft = activeConfig.keys.left || 'a';
+        const kRight = activeConfig.keys.right || 'd';
+
+        const normX = dx / dist;
+        const normY = dy / dist;
+        if (normY < -0.38) nextSet.add(kUp);
+        if (normY > 0.38) nextSet.add(kDown);
+        if (normX < -0.38) nextSet.add(kLeft);
+        if (normX > 0.38) nextSet.add(kRight);
+      }
+
+      updateWasdHeldKeys(nextSet);
+    };
+
+    fpsJoystickWell.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      if (oneBtnPointerId !== null && oneBtnPointerId !== e.pointerId) {
-        return;
-      }
+      e.stopPropagation();
+      joyPointerId = e.pointerId;
       try {
-        oneButtonArena.setPointerCapture(e.pointerId);
+        fpsJoystickWell.setPointerCapture(e.pointerId);
       } catch (_err) {}
-      oneBtnPointerId = e.pointerId;
-
-      requestScreenWakeLock();
-      pulseHaptic(25);
-      oneButtonArena.classList.add('is-pressed');
-
-      const rect = oneButtonArena.getBoundingClientRect();
-      oneBtnStartX = e.clientX - rect.left;
-      oneBtnStartY = e.clientY - rect.top;
-      swipeTriggered = false;
-
-      heldPrimaryKey = activeConfig.primaryKey || 'Space';
-      isPrimaryHeld = true;
-      transport.sendInput({ type: 'keyDown', key: heldPrimaryKey });
-
-      spawnOneBtnShockwave(oneBtnStartX, oneBtnStartY);
-      addOneBtnTrailPoint(oneBtnStartX, oneBtnStartY);
+      triggerHaptic(10);
+      handleJoystickMove(e.clientX, e.clientY);
     });
 
-    oneButtonArena.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== oneBtnPointerId) return;
+    fpsJoystickWell.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== joyPointerId) return;
       e.preventDefault();
-
-      const rect = oneButtonArena.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      const localY = e.clientY - rect.top;
-      addOneBtnTrailPoint(localX, localY);
-
-      const dx = localX - oneBtnStartX;
-      const dy = localY - oneBtnStartY;
-      const distance = Math.hypot(dx, dy);
-      const threshold = Number(activeConfig.swipeThresholdPx) || 32;
-
-      if (distance >= threshold && !swipeTriggered) {
-        swipeTriggered = true;
-
-        // Immediately release primary key so Space is never held during a menu swipe
-        if (isPrimaryHeld) {
-          transport.sendInput({ type: 'keyUp', key: heldPrimaryKey });
-          isPrimaryHeld = false;
-        }
-        oneButtonArena.classList.remove('is-pressed');
-
-        let guideKey = '';
-        let arrowKey = '';
-        const k = activeConfig.keys || {};
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          if (dx > 0) {
-            guideKey = 'ArrowRight';
-            arrowKey = k.right || 'ArrowRight';
-          } else {
-            guideKey = 'ArrowLeft';
-            arrowKey = k.left || 'ArrowLeft';
-          }
-        } else if (dy > 0) {
-          guideKey = 'ArrowDown';
-          arrowKey = k.down || 'ArrowDown';
-        } else {
-          guideKey = 'ArrowUp';
-          arrowKey = k.up || 'ArrowUp';
-        }
-
-        pulseHaptic(20);
-        transport.sendInput({ type: 'key', key: arrowKey });
-        flashOneBtnChevron(guideKey);
-      }
+      e.stopPropagation();
+      handleJoystickMove(e.clientX, e.clientY);
     });
 
-    const endOneBtnPointer = (e) => {
+    const endJoystick = (e) => {
+      if (e.pointerId !== joyPointerId) return;
+      joyPointerId = null;
+      fpsJoystickKnob.style.transform = 'translate3d(0px, 0px, 0)';
+      releaseAllWasd();
+    };
+
+    fpsJoystickWell.addEventListener('pointerup', endJoystick);
+    fpsJoystickWell.addEventListener('pointercancel', endJoystick);
+  }
+
+  // 360° Touch-Look Camera Aim Surface (#fps-claw-arena)
+  if (fpsClawArena) {
+    let aimPointerId = null;
+    let lastAimX = 0;
+    let lastAimY = 0;
+    let aimSubX = 0;
+    let aimSubY = 0;
+
+    fpsClawArena.addEventListener('pointerdown', (e) => {
       if (
-        oneBtnPointerId !== null &&
-        e &&
-        e.pointerId !== undefined &&
-        e.pointerId !== oneBtnPointerId
+        e.target.closest('button') ||
+        e.target.closest('#fps-joystick-well')
       ) {
         return;
       }
-      oneBtnPointerId = null;
-      oneButtonArena.classList.remove('is-pressed');
+      e.preventDefault();
+      aimPointerId = e.pointerId;
+      lastAimX = e.clientX;
+      lastAimY = e.clientY;
+      aimSubX = 0;
+      aimSubY = 0;
+    });
 
-      if (isPrimaryHeld) {
-        transport.sendInput({ type: 'keyUp', key: heldPrimaryKey });
-        isPrimaryHeld = false;
+    fpsClawArena.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== aimPointerId) return;
+      e.preventDefault();
+      const rawDx = (e.clientX - lastAimX) * fpsTouchSensitivity * 1.6;
+      const rawDy = (e.clientY - lastAimY) * fpsTouchSensitivity * 1.6;
+      lastAimX = e.clientX;
+      lastAimY = e.clientY;
+
+      aimSubX += rawDx;
+      aimSubY += rawDy;
+      const intDx = Math.trunc(aimSubX);
+      const intDy = Math.trunc(aimSubY);
+      if (intDx !== 0 || intDy !== 0) {
+        aimSubX -= intDx;
+        aimSubY -= intDy;
+        transport.sendInput({
+          type: 'mouseDelta',
+          dx: Math.max(-127, Math.min(127, intDx)),
+          dy: Math.max(-127, Math.min(127, intDy))
+        });
       }
-      swipeTriggered = false;
+    });
+
+    const endAim = (e) => {
+      if (e.pointerId === aimPointerId) {
+        aimPointerId = null;
+      }
+    };
+    fpsClawArena.addEventListener('pointerup', endAim);
+    fpsClawArena.addEventListener('pointercancel', endAim);
+  }
+
+  // FPS Claw Buttons (Jump, Claw Fire, Reload, Scope, Thumb Fire)
+  bindHoldPedal(
+    btnFpsJump,
+    () => activeConfig.keys.jump || activeConfig.keys.action || 'Space',
+    'is-pressed'
+  );
+
+  function bindMouseFireButton(btn) {
+    if (!btn) return;
+    let firing = false;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      firing = true;
+      triggerHaptic(16);
+      btn.classList.add('is-pressed');
+      transport.sendInput({ type: 'mouseAction', action: 'leftDown' });
+    });
+
+    const releaseFire = (e) => {
+      if (!firing) return;
+      if (e) e.stopPropagation();
+      firing = false;
+      btn.classList.remove('is-pressed');
+      transport.sendInput({ type: 'mouseAction', action: 'leftUp' });
     };
 
-    oneButtonArena.addEventListener('pointerup', endOneBtnPointer);
-    oneButtonArena.addEventListener('pointercancel', endOneBtnPointer);
-    oneButtonArena.addEventListener('lostpointercapture', endOneBtnPointer);
+    btn.addEventListener('pointerup', releaseFire);
+    btn.addEventListener('pointercancel', releaseFire);
   }
 
-  // --------------------------------------------------------------------------
-  // 9. View B1 — Upper 72% Swipe Arena (28px Instant Swipe + Double-Tap Space + Cyan Trail)
-  // --------------------------------------------------------------------------
-  const ctx = swipeCanvas ? swipeCanvas.getContext('2d') : null;
-  let canvasWidth = 0;
-  let canvasHeight = 0;
+  bindMouseFireButton(btnFpsClawFire);
+  bindMouseFireButton(btnFpsThumbFire);
 
-  function resizeSwipeCanvas() {
-    if (!swipeArena || !swipeCanvas) return;
-    const rect = swipeArena.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    canvasWidth = rect.width;
-    canvasHeight = rect.height;
-    swipeCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    swipeCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
-    if (ctx) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-  }
-
-  window.addEventListener('resize', resizeSwipeCanvas);
-  setTimeout(resizeSwipeCanvas, 50);
-
-  const trailPoints = [];
-  const chevronBursts = [];
-  const ringRipples = [];
-  let arenaRafId = null;
-
-  function scheduleArenaRender() {
-    if (arenaRafId === null) {
-      arenaRafId = requestAnimationFrame(renderArenaCanvas);
-    }
-  }
-
-  function addTrailPoint(x, y) {
-    if (!isSwipeTrailEnabled) return;
-    trailPoints.push({ x, y, life: 1.0 });
-    if (trailPoints.length > 28) {
-      trailPoints.shift();
-    }
-    scheduleArenaRender();
-  }
-
-  function spawnChevronBurst(x, y, directionKey) {
-    if (!isSwipeTrailEnabled) return;
-    chevronBursts.push({ x, y, dir: directionKey, life: 1.0 });
-    scheduleArenaRender();
-  }
-
-  function spawnDoubleTapRipple(x, y) {
-    if (!isSwipeTrailEnabled) return;
-    ringRipples.push({ x, y, radius: 14, life: 1.0 });
-    scheduleArenaRender();
-  }
-
-  function renderArenaCanvas() {
-    arenaRafId = null;
-    if (ctx && canvasWidth > 0 && canvasHeight > 0) {
-      ctx.clearRect(0, 0, canvasWidth, canvasHeight);
-
-      if (trailPoints.length > 1) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        for (let i = 1; i < trailPoints.length; i++) {
-          const p0 = trailPoints[i - 1];
-          const p1 = trailPoints[i];
-          const alpha = Math.max(0, p1.life);
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
-          ctx.strokeStyle = `rgba(0, 229, 255, ${alpha * 0.9})`;
-          ctx.lineWidth = 3 + alpha * 5;
-          ctx.shadowColor = '#00E5FF';
-          ctx.shadowBlur = 16;
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      for (let i = trailPoints.length - 1; i >= 0; i--) {
-        trailPoints[i].life -= 0.075;
-        if (trailPoints[i].life <= 0) trailPoints.splice(i, 1);
-      }
-
-      for (let i = chevronBursts.length - 1; i >= 0; i--) {
-        const b = chevronBursts[i];
-        ctx.save();
-        ctx.translate(b.x, b.y);
-        let angle = 0;
-        if (b.dir === 'ArrowUp') angle = -Math.PI / 2;
-        else if (b.dir === 'ArrowDown') angle = Math.PI / 2;
-        else if (b.dir === 'ArrowLeft') angle = Math.PI;
-        else if (b.dir === 'ArrowRight') angle = 0;
-
-        ctx.rotate(angle);
-        const offset = (1 - b.life) * 34;
-        ctx.translate(offset, 0);
-
-        ctx.strokeStyle = `rgba(0, 229, 255, ${b.life})`;
-        ctx.lineWidth = 3.5;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.shadowColor = '#00E5FF';
-        ctx.shadowBlur = 18;
-
-        for (let c = 0; c < 2; c++) {
-          const cx = c * 14;
-          ctx.beginPath();
-          ctx.moveTo(cx - 10, -13);
-          ctx.lineTo(cx + 4, 0);
-          ctx.lineTo(cx - 10, 13);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        b.life -= 0.065;
-        if (b.life <= 0) chevronBursts.splice(i, 1);
-      }
-
-      for (let i = ringRipples.length - 1; i >= 0; i--) {
-        const r = ringRipples[i];
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(0, 229, 255, ${r.life})`;
-        ctx.lineWidth = 3;
-        ctx.shadowColor = '#00E5FF';
-        ctx.shadowBlur = 16;
-        ctx.stroke();
-        ctx.restore();
-
-        r.radius += 3.2;
-        r.life -= 0.06;
-        if (r.life <= 0) ringRipples.splice(i, 1);
-      }
-    }
-
-    if (trailPoints.length > 0 || chevronBursts.length > 0 || ringRipples.length > 0) {
-      scheduleArenaRender();
-    }
-  }
-
-  function rotateCenterVectorArrow(arrowKey) {
-    Object.values(guideArrows).forEach((el) => {
-      if (el) el.classList.remove('is-flashed');
-    });
-    if (arrowKey && guideArrows[arrowKey]) {
-      guideArrows[arrowKey].classList.add('is-flashed');
-    }
-
-    if (!arenaVectorGraphic) return;
-    let deg = 0;
-    if (arrowKey === 'ArrowUp') deg = 0;
-    else if (arrowKey === 'ArrowRight') deg = 90;
-    else if (arrowKey === 'ArrowDown') deg = 180;
-    else if (arrowKey === 'ArrowLeft') deg = -90;
-    arenaVectorGraphic.style.transform = `rotate(${deg}deg)`;
-  }
-
-  let activePointerId = null;
-  let anchorX = 0;
-  let anchorY = 0;
-  let strokeSwiped = false;
-  let lastSolvedDir = null;
-  let lastTapTimestamp = 0;
-
-  if (swipeArena) {
-    swipeArena.addEventListener('pointerdown', (e) => {
-      if (e.target && typeof e.target.closest === 'function' && e.target.closest('#runner-lane-bar')) {
-        return;
-      }
+  if (btnFpsReload) {
+    btnFpsReload.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      requestScreenWakeLock();
+      e.stopPropagation();
+      triggerHaptic(14);
+      flashButtonPress(btnFpsReload, 140);
+      transport.sendInput({
+        type: 'key',
+        key: activeConfig.keys.reload || 'r'
+      });
+    });
+  }
+
+  if (btnFpsScope) {
+    let scoping = false;
+    btnFpsScope.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       try {
-        swipeArena.setPointerCapture(e.pointerId);
+        btnFpsScope.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      scoping = true;
+      triggerHaptic(14);
+      btnFpsScope.classList.add('is-pressed');
+      transport.sendInput({ type: 'mouseAction', action: 'rightDown' });
+    });
+
+    const releaseScope = (e) => {
+      if (!scoping) return;
+      if (e) e.stopPropagation();
+      scoping = false;
+      btnFpsScope.classList.remove('is-pressed');
+      transport.sendInput({ type: 'mouseAction', action: 'rightUp' });
+    };
+
+    btnFpsScope.addEventListener('pointerup', releaseScope);
+    btnFpsScope.addEventListener('pointercancel', releaseScope);
+  }
+
+  // --------------------------------------------------------------------------
+  // 16. Screen 9 — Laptop Trackpad Tab (#view-trackpad)
+  // --------------------------------------------------------------------------
+  function syncTrackpadSpeedUI() {
+    if (trackpadSpeedSlider) {
+      trackpadSpeedSlider.value = String(trackpadSpeed.toFixed(1));
+    }
+    if (trackpadSpeedVal) {
+      trackpadSpeedVal.textContent = `${trackpadSpeed.toFixed(1)}x`;
+    }
+  }
+  syncTrackpadSpeedUI();
+
+  if (trackpadSpeedSlider) {
+    trackpadSpeedSlider.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    trackpadSpeedSlider.addEventListener('input', (e) => {
+      e.stopPropagation();
+      const val = Number(trackpadSpeedSlider.value);
+      if (Number.isFinite(val)) {
+        trackpadSpeed = Math.max(0.5, Math.min(2.5, val));
+        syncTrackpadSpeedUI();
+        try {
+          localStorage.setItem(TRACKPAD_SPEED_STORAGE_KEY, String(trackpadSpeed));
+        } catch (_err) {}
+      }
+    });
+  }
+
+  let isHoldDragLatched = false;
+
+  function setHoldDragLatch(latched) {
+    isHoldDragLatched = Boolean(latched);
+    if (btnTrackpadHoldDrag) {
+      btnTrackpadHoldDrag.classList.toggle('is-latched', isHoldDragLatched);
+      btnTrackpadHoldDrag.setAttribute('aria-pressed', isHoldDragLatched ? 'true' : 'false');
+    }
+    transport.sendInput({
+      type: 'mouseAction',
+      action: isHoldDragLatched ? 'leftDown' : 'leftUp'
+    });
+  }
+
+  if (btnTrackpadHoldDrag) {
+    btnTrackpadHoldDrag.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerHaptic(16);
+      setHoldDragLatch(!isHoldDragLatched);
+    });
+  }
+
+  if (btnTrackpadLeftClick) {
+    let clickDownTs = 0;
+    let clickHolding = false;
+
+    btnTrackpadLeftClick.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try {
+        btnTrackpadLeftClick.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      clickDownTs = performance.now();
+      clickHolding = true;
+      triggerHaptic(15);
+      btnTrackpadLeftClick.classList.add('is-pressed');
+      transport.sendInput({ type: 'mouseAction', action: 'leftDown' });
+    });
+
+    const releaseLeftClick = () => {
+      if (!clickHolding) return;
+      clickHolding = false;
+      btnTrackpadLeftClick.classList.remove('is-pressed');
+      const elapsed = performance.now() - clickDownTs;
+      transport.sendInput({ type: 'mouseAction', action: 'leftUp' });
+      if (elapsed < 240) {
+        transport.sendInput({ type: 'mouseAction', action: 'leftClick' });
+      }
+    };
+
+    btnTrackpadLeftClick.addEventListener('pointerup', releaseLeftClick);
+    btnTrackpadLeftClick.addEventListener('pointercancel', releaseLeftClick);
+  }
+
+  if (btnTrackpadEsc) {
+    btnTrackpadEsc.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      triggerHaptic(14);
+      flashButtonPress(btnTrackpadEsc, 130);
+      transport.sendInput({ type: 'key', key: 'Escape' });
+    });
+  }
+
+  // Multi-Touch Trackpad Surface Gestures:
+  // - 1-finger move -> mouseDelta (dx, dy) with pointer acceleration
+  // - 1-finger tap (<180ms, <8px) -> leftClick
+  // - Double-tap-and-hold -> leftDown + drag + leftUp
+  // - 2-finger vertical drag -> scrollY (wheel)
+  if (trackpadSurface) {
+    const activeTouches = new Map();
+    let singleGesture = null;
+    let lastSingleTapEndTs = 0;
+    let subPixelX = 0;
+    let subPixelY = 0;
+    let scrollAccumY = 0;
+
+    trackpadSurface.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('#trackpad-bottom-bar')) return;
+      e.preventDefault();
+      try {
+        trackpadSurface.setPointerCapture(e.pointerId);
       } catch (_err) {}
 
-      const rect = swipeArena.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      const localY = e.clientY - rect.top;
+      const now = performance.now();
+      activeTouches.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        prevX: e.clientX,
+        prevY: e.clientY
+      });
 
-      activePointerId = e.pointerId;
-      anchorX = localX;
-      anchorY = localY;
-      strokeSwiped = false;
-      lastSolvedDir = null;
-
-      swipeArena.classList.add('is-touching');
-      addTrailPoint(localX, localY);
+      if (activeTouches.size === 1) {
+        const isDoubleTapHold = now - lastSingleTapEndTs <= 260;
+        singleGesture = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startTime: now,
+          totalMove: 0,
+          isDoubleTapDragging: isDoubleTapHold
+        };
+        if (isDoubleTapHold) {
+          triggerHaptic(16);
+          transport.sendInput({ type: 'mouseAction', action: 'leftDown' });
+        }
+      } else if (activeTouches.size >= 2 && singleGesture) {
+        // Upgraded to 2-finger scroll; cancel single-finger tap/drag
+        if (singleGesture.isDoubleTapDragging) {
+          transport.sendInput({ type: 'mouseAction', action: 'leftUp' });
+        }
+        singleGesture = null;
+      }
     });
 
-    swipeArena.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== activePointerId) return;
+    trackpadSurface.addEventListener('pointermove', (e) => {
+      const pt = activeTouches.get(e.pointerId);
+      if (!pt) return;
       e.preventDefault();
 
-      const rect = swipeArena.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      const localY = e.clientY - rect.top;
-      addTrailPoint(localX, localY);
+      const rawDx = e.clientX - pt.prevX;
+      const rawDy = e.clientY - pt.prevY;
+      pt.prevX = e.clientX;
+      pt.prevY = e.clientY;
+      pt.x = e.clientX;
+      pt.y = e.clientY;
 
-      const dx = localX - anchorX;
-      const dy = localY - anchorY;
-      const distance = Math.hypot(dx, dy);
-      const threshold = Number(activeConfig.swipeThresholdPx) || 28;
-
-      if (distance >= threshold) {
-        let key = '';
-        const k = activeConfig.keys || {};
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          key = dx > 0 ? k.right || 'ArrowRight' : k.left || 'ArrowLeft';
-        } else {
-          key = dy > 0 ? k.down || 'ArrowDown' : k.up || 'ArrowUp';
+      // 2-Finger Vertical Scroll
+      if (activeTouches.size >= 2) {
+        scrollAccumY += rawDy * 0.85;
+        const intScroll = Math.trunc(scrollAccumY);
+        if (Math.abs(intScroll) >= 2) {
+          scrollAccumY -= intScroll;
+          transport.sendInput({
+            type: 'mouseAction',
+            action: 'scrollY',
+            deltaY: Math.max(-127, Math.min(127, -intScroll))
+          });
         }
+        return;
+      }
 
-        if (!strokeSwiped || key !== lastSolvedDir) {
-          strokeSwiped = true;
-          lastSolvedDir = key;
-          anchorX = localX;
-          anchorY = localY;
+      // 1-Finger Cursor Delta with Smooth Pointer Acceleration
+      if (singleGesture && singleGesture.pointerId === e.pointerId) {
+        singleGesture.totalMove += Math.hypot(rawDx, rawDy);
+      }
 
-          // If in tilt-swipe mode and swiping left/right for a 90° corner turn, pause tilt lane steps for 400ms
-          if (
-            String(activeConfig.controllerType || '').toLowerCase() === 'tilt-swipe' &&
-            Math.abs(dx) >= Math.abs(dy)
-          ) {
-            gyroEngine.suppressLaneSteps(400);
-          }
+      const velocity = Math.hypot(rawDx, rawDy);
+      const accelBoost = 1 + Math.min(1.15, velocity * 0.045);
+      const mult = trackpadSpeed * accelBoost * 1.45;
 
-          pulseHaptic(25);
-          transport.sendInput({ type: 'key', key });
-          spawnChevronBurst(localX, localY, key);
-          rotateCenterVectorArrow(key);
+      subPixelX += rawDx * mult;
+      subPixelY += rawDy * mult;
+
+      const sendDx = Math.trunc(subPixelX);
+      const sendDy = Math.trunc(subPixelY);
+
+      if (sendDx !== 0 || sendDy !== 0) {
+        subPixelX -= sendDx;
+        subPixelY -= sendDy;
+        transport.sendInput({
+          type: 'mouseDelta',
+          dx: Math.max(-127, Math.min(127, sendDx)),
+          dy: Math.max(-127, Math.min(127, sendDy))
+        });
+
+        if (trackpadCursorRing) {
+          const shiftX = Math.max(-18, Math.min(18, sendDx * 0.9));
+          const shiftY = Math.max(-14, Math.min(14, sendDy * 0.9));
+          trackpadCursorRing.style.transform = `translate3d(${shiftX}px, ${shiftY}px, 0)`;
         }
       }
     });
 
-    const handlePointerEnd = (e) => {
-      if (e.pointerId !== activePointerId) return;
-      e.preventDefault();
+    const endTrackpadPointer = (e) => {
+      if (!activeTouches.has(e.pointerId)) return;
+      activeTouches.delete(e.pointerId);
 
-      const rect = swipeArena.getBoundingClientRect();
-      const localX = e.clientX - rect.left;
-      const localY = e.clientY - rect.top;
+      if (trackpadCursorRing && activeTouches.size === 0) {
+        trackpadCursorRing.style.transform = 'translate3d(0px, 0px, 0)';
+      }
 
-      if (!strokeSwiped && e.type === 'pointerup' && isDoubleTapEnabled) {
+      if (singleGesture && singleGesture.pointerId === e.pointerId) {
         const now = performance.now();
-        if (now - lastTapTimestamp < 260) {
-          const doubleTapKey = activeConfig.doubleTapKey || 'Space';
-          pulseHaptic(30);
-          transport.sendInput({ type: 'key', key: doubleTapKey });
-          spawnDoubleTapRipple(localX, localY);
-          lastTapTimestamp = 0;
-        } else {
-          lastTapTimestamp = now;
-        }
-      }
+        const elapsed = now - singleGesture.startTime;
 
-      activePointerId = null;
-      strokeSwiped = false;
-      lastSolvedDir = null;
-      swipeArena.classList.remove('is-touching');
+        if (singleGesture.isDoubleTapDragging) {
+          transport.sendInput({ type: 'mouseAction', action: 'leftUp' });
+          lastSingleTapEndTs = 0;
+        } else if (elapsed < 185 && singleGesture.totalMove < 8) {
+          // Crisp 1-Finger Tap -> Left Click
+          triggerHaptic(12);
+          transport.sendInput({ type: 'mouseAction', action: 'leftClick' });
+          lastSingleTapEndTs = now;
+        }
+        singleGesture = null;
+      }
     };
 
-    swipeArena.addEventListener('pointerup', handlePointerEnd);
-    swipeArena.addEventListener('pointercancel', handlePointerEnd);
+    trackpadSurface.addEventListener('pointerup', endTrackpadPointer);
+    trackpadSurface.addEventListener('pointercancel', endTrackpadPointer);
   }
+
+  // --------------------------------------------------------------------------
+  // 17. Screen 11 — Free Fire-Style Custom HUD Layout Editor (#view-hud-editor)
+  // --------------------------------------------------------------------------
+  const DEFAULT_FPS_HUD_LAYOUT = {
+    joystick: { xPct: 3.5, yPct: 54.0, scale: 100, opacity: 85 },
+    jump: { xPct: 77.5, yPct: 5.0, scale: 100, opacity: 85 },
+    clawFire: { xPct: 87.5, yPct: 4.5, scale: 115, opacity: 95 },
+    reload: { xPct: 71.0, yPct: 76.0, scale: 100, opacity: 85 },
+    scope: { xPct: 79.5, yPct: 76.0, scale: 100, opacity: 85 },
+    thumbFire: { xPct: 88.5, yPct: 72.5, scale: 100, opacity: 85 }
+  };
+
+  function cloneHudLayout(src) {
+    const out = {};
+    Object.keys(DEFAULT_FPS_HUD_LAYOUT).forEach((k) => {
+      out[k] = {
+        ...DEFAULT_FPS_HUD_LAYOUT[k],
+        ...(src && src[k] ? src[k] : {})
+      };
+    });
+    return out;
+  }
+
+  let savedFpsHudLayout = (function () {
+    try {
+      const raw = localStorage.getItem(FPS_HUD_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return cloneHudLayout(parsed);
+        }
+      }
+    } catch (_e) {}
+    return cloneHudLayout(DEFAULT_FPS_HUD_LAYOUT);
+  })();
+
+  let workingHudLayout = cloneHudLayout(savedFpsHudLayout);
+  let selectedHudItemKey = 'clawFire';
+
+  function applyHudLayoutToLiveDom() {
+    Object.keys(fpsHudNodes).forEach((key) => {
+      const node = fpsHudNodes[key];
+      const cfg = savedFpsHudLayout[key] || DEFAULT_FPS_HUD_LAYOUT[key];
+      if (!node || !cfg) return;
+      node.style.left = `${cfg.xPct.toFixed(1)}%`;
+      node.style.top = `${cfg.yPct.toFixed(1)}%`;
+      node.style.right = 'auto';
+      node.style.bottom = 'auto';
+      node.style.transform = `scale(${(cfg.scale / 100).toFixed(2)})`;
+      node.style.opacity = String((cfg.opacity / 100).toFixed(2));
+    });
+  }
+
+  function renderHudEditorItems() {
+    if (!hudEditorCanvas) return;
+    const items = hudEditorCanvas.querySelectorAll('.hud-editor-item');
+    items.forEach((itemEl) => {
+      const key = itemEl.getAttribute('data-hud-item');
+      const title = itemEl.getAttribute('data-hud-title') || key.toUpperCase();
+      const cfg = workingHudLayout[key] || DEFAULT_FPS_HUD_LAYOUT[key];
+      if (!cfg) return;
+
+      const isSelected = key === selectedHudItemKey;
+      itemEl.classList.toggle('hud-box-active', isSelected);
+      itemEl.classList.toggle('hud-box-idle', !isSelected);
+
+      itemEl.style.left = `${cfg.xPct.toFixed(1)}%`;
+      itemEl.style.top = `${cfg.yPct.toFixed(1)}%`;
+      itemEl.style.transform = `scale(${(cfg.scale / 100).toFixed(2)})`;
+      itemEl.style.opacity = String((cfg.opacity / 100).toFixed(2));
+
+      const tagEl = itemEl.querySelector('.hud-item-tag');
+      if (tagEl) {
+        tagEl.textContent = `${title} • ${cfg.scale}%`;
+      }
+    });
+
+    const activeCfg =
+      workingHudLayout[selectedHudItemKey] || DEFAULT_FPS_HUD_LAYOUT.clawFire;
+    if (hudSliderSize) hudSliderSize.value = String(activeCfg.scale);
+    if (hudValSize) hudValSize.textContent = `${activeCfg.scale}%`;
+    if (hudSliderOpacity) hudSliderOpacity.value = String(activeCfg.opacity);
+    if (hudValOpacity) hudValOpacity.textContent = `${activeCfg.opacity}%`;
+  }
+
+  if (hudEditorCanvas) {
+    let draggingHudEl = null;
+    let draggingKey = null;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+
+    hudEditorCanvas.querySelectorAll('.hud-editor-item').forEach((itemEl) => {
+      itemEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const key = itemEl.getAttribute('data-hud-item');
+        if (!key) return;
+        selectedHudItemKey = key;
+        triggerHaptic(10);
+        renderHudEditorItems();
+
+        const itemRect = itemEl.getBoundingClientRect();
+        draggingHudEl = itemEl;
+        draggingKey = key;
+        dragOffsetX = e.clientX - itemRect.left;
+        dragOffsetY = e.clientY - itemRect.top;
+
+        try {
+          itemEl.setPointerCapture(e.pointerId);
+        } catch (_err) {}
+      });
+
+      itemEl.addEventListener('pointermove', (e) => {
+        if (draggingHudEl !== itemEl || !draggingKey) return;
+        e.preventDefault();
+        const canvasRect = hudEditorCanvas.getBoundingClientRect();
+        if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+
+        const rawLeftPx = e.clientX - canvasRect.left - dragOffsetX;
+        const rawTopPx = e.clientY - canvasRect.top - dragOffsetY;
+
+        const maxLeftPx = Math.max(10, canvasRect.width - itemEl.offsetWidth);
+        const maxTopPx = Math.max(10, canvasRect.height - itemEl.offsetHeight);
+
+        const clampedLeftPx = Math.max(4, Math.min(maxLeftPx, rawLeftPx));
+        const clampedTopPx = Math.max(4, Math.min(maxTopPx, rawTopPx));
+
+        workingHudLayout[draggingKey].xPct = (clampedLeftPx / canvasRect.width) * 100;
+        workingHudLayout[draggingKey].yPct = (clampedTopPx / canvasRect.height) * 100;
+
+        itemEl.style.left = `${workingHudLayout[draggingKey].xPct.toFixed(1)}%`;
+        itemEl.style.top = `${workingHudLayout[draggingKey].yPct.toFixed(1)}%`;
+      });
+
+      const endHudDrag = () => {
+        if (draggingHudEl === itemEl) {
+          draggingHudEl = null;
+          draggingKey = null;
+        }
+      };
+
+      itemEl.addEventListener('pointerup', endHudDrag);
+      itemEl.addEventListener('pointercancel', endHudDrag);
+    });
+  }
+
+  if (hudSliderSize) {
+    hudSliderSize.addEventListener('input', () => {
+      const val = Number(hudSliderSize.value) || 100;
+      if (workingHudLayout[selectedHudItemKey]) {
+        workingHudLayout[selectedHudItemKey].scale = val;
+        renderHudEditorItems();
+      }
+    });
+  }
+
+  if (hudSliderOpacity) {
+    hudSliderOpacity.addEventListener('input', () => {
+      const val = Number(hudSliderOpacity.value) || 85;
+      if (workingHudLayout[selectedHudItemKey]) {
+        workingHudLayout[selectedHudItemKey].opacity = val;
+        renderHudEditorItems();
+      }
+    });
+  }
+
+  if (btnHudReset) {
+    btnHudReset.addEventListener('click', () => {
+      triggerHaptic(15);
+      workingHudLayout = cloneHudLayout(DEFAULT_FPS_HUD_LAYOUT);
+      renderHudEditorItems();
+    });
+  }
+
+  if (btnHudSave) {
+    btnHudSave.addEventListener('click', () => {
+      triggerHaptic(18);
+      savedFpsHudLayout = cloneHudLayout(workingHudLayout);
+      try {
+        localStorage.setItem(FPS_HUD_STORAGE_KEY, JSON.stringify(savedFpsHudLayout));
+      } catch (_e) {}
+      applyHudLayoutToLiveDom();
+      activateTopTab('gamepad');
+    });
+  }
+
+  applyHudLayoutToLiveDom();
+
+  // --------------------------------------------------------------------------
+  // 18. Hardware Utility Bar Commands (PAUSE, MUTE, HOME) & Settings Gear
+  // --------------------------------------------------------------------------
+  if (btnHwPause) {
+    btnHwPause.addEventListener('click', () => {
+      triggerHaptic(14);
+      flashButtonPress(btnHwPause, 130);
+      transport.sendInput({ type: 'command', action: 'PAUSE' });
+    });
+  }
+
+  if (btnHwMute) {
+    btnHwMute.addEventListener('click', () => {
+      triggerHaptic(14);
+      const nextMuted = !btnHwMute.classList.contains('is-muted');
+      btnHwMute.classList.toggle('is-muted', nextMuted);
+      transport.sendInput({
+        type: 'command',
+        action: 'MUTE',
+        muted: nextMuted
+      });
+    });
+  }
+
+  if (btnHwHome) {
+    btnHwHome.addEventListener('click', () => {
+      triggerHaptic(22);
+      flashButtonPress(btnHwHome, 150);
+      transport.sendInput({ type: 'releaseAll' });
+      transport.sendInput({ type: 'command', action: 'HOME' });
+      if (transport.isDemoMode) {
+        syncUIWithState({ mode: 'lobby', game: null });
+      }
+    });
+  }
+
+  // Context-Aware Settings Gear Modal
+  function openControllerSettingsModal() {
+    if (!ctrlSettingsModal) return;
+    triggerHaptic(14);
+    const cType = String(activeConfig.controllerType || 'swipe-4way').toLowerCase();
+
+    [
+      settingsGroupSwipe,
+      settingsGroupSteer,
+      settingsGroupRunner,
+      settingsGroupDpad,
+      settingsGroupOnebtn,
+      settingsGroupFps
+    ].forEach((g) => {
+      if (g) g.style.display = 'none';
+    });
+
+    if (cType === 'steer-2way' || cType === 'gyro-steer' || cType === 'gyro-racer') {
+      if (settingsGroupSteer) settingsGroupSteer.style.display = 'flex';
+      if (settingsRowSteerMode) {
+        settingsRowSteerMode.style.display = cType === 'gyro-racer' ? 'none' : 'flex';
+      }
+      if (settingsModalTitle) {
+        settingsModalTitle.textContent =
+          cType === 'gyro-racer' ? 'GYRO-RACER SETTINGS' : 'STEERING SETTINGS';
+      }
+    } else if (cType === 'tilt-swipe') {
+      if (settingsGroupRunner) settingsGroupRunner.style.display = 'flex';
+      if (settingsModalTitle) settingsModalTitle.textContent = '3-LANE TILT + PAD SETTINGS';
+    } else if (cType === 'dpad') {
+      if (settingsGroupDpad) settingsGroupDpad.style.display = 'flex';
+      if (settingsModalTitle) settingsModalTitle.textContent = 'ARCADE D-PAD SETTINGS';
+    } else if (cType === 'one-button' || cType === 'jump-duck') {
+      if (settingsGroupOnebtn) settingsGroupOnebtn.style.display = 'flex';
+      if (settingsModalTitle) {
+        settingsModalTitle.textContent =
+          cType === 'jump-duck' ? 'JUMP-DUCK SETTINGS' : 'ONE-BUTTON SETTINGS';
+      }
+    } else if (cType === 'fps-claw') {
+      if (settingsGroupFps) settingsGroupFps.style.display = 'flex';
+      if (settingsModalTitle) settingsModalTitle.textContent = 'FPS CLAW & GYRO AIM SETTINGS';
+    } else {
+      if (settingsGroupSwipe) settingsGroupSwipe.style.display = 'flex';
+      if (settingsModalTitle) settingsModalTitle.textContent = 'SWIPE-4WAY SETTINGS';
+    }
+
+    syncSettingsModalValues();
+    ctrlSettingsModal.classList.add('is-open');
+    ctrlSettingsModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeControllerSettingsModal() {
+    if (!ctrlSettingsModal) return;
+    ctrlSettingsModal.classList.remove('is-open');
+    ctrlSettingsModal.setAttribute('aria-hidden', 'true');
+  }
+
+  function syncSettingsModalValues() {
+    if (setSwipeThreshold) setSwipeThreshold.value = String(activeConfig.swipeThresholdPx || 28);
+    if (valSwipeThreshold) {
+      valSwipeThreshold.textContent = `${activeConfig.swipeThresholdPx || 28}px`;
+    }
+    if (setDoubleTap) {
+      setDoubleTap.classList.toggle('is-on', isDoubleTapEnabled);
+      setDoubleTap.textContent = isDoubleTapEnabled ? 'ON' : 'OFF';
+    }
+    if (setSwipeTrail) {
+      setSwipeTrail.classList.toggle('is-on', isSwipeTrailEnabled);
+      setSwipeTrail.textContent = isSwipeTrailEnabled ? 'ON' : 'OFF';
+    }
+    if (setSteerModeGroup) {
+      setSteerModeGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle(
+          'is-active',
+          b.getAttribute('data-steer-mode') === currentSteerMode
+        );
+      });
+    }
+    if (setSteerAngle) setSteerAngle.value = String(currentTriggerAngleDeg);
+    if (valSteerAngle) valSteerAngle.textContent = `${currentTriggerAngleDeg}°`;
+
+    if (setRunnerTiltEnabled) {
+      setRunnerTiltEnabled.classList.toggle('is-on', isPortraitTiltEnabled);
+      setRunnerTiltEnabled.textContent = isPortraitTiltEnabled ? 'ON' : 'OFF';
+    }
+    if (setRunnerTiltAngle) setRunnerTiltAngle.value = String(activeConfig.deadzoneDeg || 14);
+    if (valRunnerTiltAngle) valRunnerTiltAngle.textContent = `${activeConfig.deadzoneDeg || 14}°`;
+    if (setRunnerSwipeThreshold) {
+      setRunnerSwipeThreshold.value = String(activeConfig.swipeThresholdPx || 28);
+    }
+    if (valRunnerSwipeThreshold) {
+      valRunnerSwipeThreshold.textContent = `${activeConfig.swipeThresholdPx || 28}px`;
+    }
+
+    if (setDpadHoldGroup) {
+      setDpadHoldGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle(
+          'is-active',
+          (b.getAttribute('data-hold-mode') === 'true') === Boolean(activeConfig.holdMode)
+        );
+      });
+    }
+    if (setDpadSizeGroup) {
+      setDpadSizeGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle(
+          'is-active',
+          Number(b.getAttribute('data-dpad-scale')) === currentDpadScale
+        );
+      });
+    }
+
+    if (setOnebtnSwipe) setOnebtnSwipe.value = String(activeConfig.swipeThresholdPx || 32);
+    if (valOnebtnSwipe) valOnebtnSwipe.textContent = `${activeConfig.swipeThresholdPx || 32}px`;
+
+    if (setFpsGyroEnabled) {
+      setFpsGyroEnabled.classList.toggle('is-on', isFpsGyroAimEnabled);
+      setFpsGyroEnabled.textContent = isFpsGyroAimEnabled ? 'ON' : 'OFF';
+    }
+    if (setFpsTouchSens) setFpsTouchSens.value = String(fpsTouchSensitivity.toFixed(1));
+    if (valFpsTouchSens) valFpsTouchSens.textContent = `${fpsTouchSensitivity.toFixed(1)}x`;
+    if (setFpsGyroSens) setFpsGyroSens.value = String(fpsGyroSensitivity.toFixed(2));
+    if (valFpsGyroSens) valFpsGyroSens.textContent = `${fpsGyroSensitivity.toFixed(2)}x`;
+
+    if (setHapticLevelGroup) {
+      setHapticLevelGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.toggle('is-active', Number(b.getAttribute('data-haptic-ms')) === hapticMs);
+      });
+    }
+  }
+
+  if (btnControllerSettings) {
+    btnControllerSettings.addEventListener('click', openControllerSettingsModal);
+  }
+  if (btnCloseCtrlSettings) {
+    btnCloseCtrlSettings.addEventListener('click', closeControllerSettingsModal);
+  }
+  if (ctrlSettingsModal) {
+    ctrlSettingsModal.addEventListener('click', (e) => {
+      if (e.target === ctrlSettingsModal) closeControllerSettingsModal();
+    });
+  }
+
+  // Settings Input Bindings
+  if (setSwipeThreshold) {
+    setSwipeThreshold.addEventListener('input', () => {
+      const v = Number(setSwipeThreshold.value) || 28;
+      activeConfig.swipeThresholdPx = v;
+      if (valSwipeThreshold) valSwipeThreshold.textContent = `${v}px`;
+      saveGamePrefs(activeConfig.id, { swipeThresholdPx: v });
+    });
+  }
+  if (setDoubleTap) {
+    setDoubleTap.addEventListener('click', () => {
+      isDoubleTapEnabled = !isDoubleTapEnabled;
+      syncSettingsModalValues();
+      saveGamePrefs(activeConfig.id, { doubleTapEnabled: isDoubleTapEnabled });
+    });
+  }
+  if (setSwipeTrail) {
+    setSwipeTrail.addEventListener('click', () => {
+      isSwipeTrailEnabled = !isSwipeTrailEnabled;
+      syncSettingsModalValues();
+      saveGamePrefs(activeConfig.id, { swipeTrailEnabled: isSwipeTrailEnabled });
+    });
+  }
+  if (setSteerModeGroup) {
+    setSteerModeGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-steer-mode') || 'gyro';
+        saveGamePrefs(activeConfig.id, { steerMode: mode });
+        applySteerModeUI(mode, viewGyro && viewGyro.classList.contains('is-active'));
+        syncSettingsModalValues();
+      });
+    });
+  }
+  if (setSteerAngle) {
+    setSteerAngle.addEventListener('input', () => {
+      const deg = Number(setSteerAngle.value) || 35;
+      applyTriggerAngle(deg, true);
+      saveGamePrefs(activeConfig.id, { triggerAngleDeg: deg });
+    });
+  }
+  if (setRunnerTiltEnabled) {
+    setRunnerTiltEnabled.addEventListener('click', () => {
+      isPortraitTiltEnabled = !isPortraitTiltEnabled;
+      saveGamePrefs(activeConfig.id, { runnerTiltEnabled: isPortraitTiltEnabled });
+      if (isPortraitTiltEnabled) {
+        gyroEngine.start();
+      } else {
+        gyroEngine.stop();
+      }
+      syncSettingsModalValues();
+    });
+  }
+  if (setRunnerTiltAngle) {
+    setRunnerTiltAngle.addEventListener('input', () => {
+      const deg = Number(setRunnerTiltAngle.value) || 14;
+      activeConfig.deadzoneDeg = deg;
+      gyroEngine.setTriggerAngle(deg);
+      if (valRunnerTiltAngle) valRunnerTiltAngle.textContent = `${deg}°`;
+      saveGamePrefs(activeConfig.id, { deadzoneDeg: deg });
+    });
+  }
+  if (setRunnerSwipeThreshold) {
+    setRunnerSwipeThreshold.addEventListener('input', () => {
+      const v = Number(setRunnerSwipeThreshold.value) || 28;
+      activeConfig.swipeThresholdPx = v;
+      if (valRunnerSwipeThreshold) valRunnerSwipeThreshold.textContent = `${v}px`;
+      saveGamePrefs(activeConfig.id, { swipeThresholdPx: v });
+    });
+  }
+  if (btnRunnerResyncLane) {
+    btnRunnerResyncLane.addEventListener('click', () => {
+      triggerHaptic(15);
+      gyroEngine.resetLaneCenter();
+      updateRunnerLaneBar(0);
+      closeControllerSettingsModal();
+    });
+  }
+  if (setDpadHoldGroup) {
+    setDpadHoldGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hold = btn.getAttribute('data-hold-mode') === 'true';
+        activeConfig.holdMode = hold;
+        saveGamePrefs(activeConfig.id, { holdMode: hold });
+        syncSettingsModalValues();
+      });
+    });
+  }
+  if (setDpadSizeGroup) {
+    setDpadSizeGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scale = Number(btn.getAttribute('data-dpad-scale')) || 1;
+        applyDpadScale(scale);
+        saveGamePrefs(activeConfig.id, { dpadScale: scale });
+        syncSettingsModalValues();
+      });
+    });
+  }
+  if (setOnebtnSwipe) {
+    setOnebtnSwipe.addEventListener('input', () => {
+      const v = Number(setOnebtnSwipe.value) || 32;
+      activeConfig.swipeThresholdPx = v;
+      if (valOnebtnSwipe) valOnebtnSwipe.textContent = `${v}px`;
+      saveGamePrefs(activeConfig.id, { swipeThresholdPx: v });
+    });
+  }
+  if (setFpsGyroEnabled) {
+    setFpsGyroEnabled.addEventListener('click', () => {
+      isFpsGyroAimEnabled = !isFpsGyroAimEnabled;
+      gyroEngine.setGyroAimConfig({
+        enabled: isFpsGyroAimEnabled,
+        sensitivity: fpsGyroSensitivity
+      });
+      if (isFpsGyroAimEnabled) gyroEngine.start();
+      else gyroEngine.stop();
+      saveGamePrefs(activeConfig.id, { fpsGyroEnabled: isFpsGyroAimEnabled });
+      syncSettingsModalValues();
+    });
+  }
+  if (setFpsTouchSens) {
+    setFpsTouchSens.addEventListener('input', () => {
+      fpsTouchSensitivity = Number(setFpsTouchSens.value) || 1.4;
+      if (valFpsTouchSens) valFpsTouchSens.textContent = `${fpsTouchSensitivity.toFixed(1)}x`;
+      saveGamePrefs(activeConfig.id, { fpsTouchSens: fpsTouchSensitivity });
+    });
+  }
+  if (setFpsGyroSens) {
+    setFpsGyroSens.addEventListener('input', () => {
+      fpsGyroSensitivity = Number(setFpsGyroSens.value) || 0.45;
+      if (valFpsGyroSens) valFpsGyroSens.textContent = `${fpsGyroSensitivity.toFixed(2)}x`;
+      gyroEngine.setGyroAimConfig({
+        enabled: isFpsGyroAimEnabled,
+        sensitivity: fpsGyroSensitivity
+      });
+      saveGamePrefs(activeConfig.id, { fpsGyroSens: fpsGyroSensitivity });
+    });
+  }
+  if (btnSettingsOpenHudEditor) {
+    btnSettingsOpenHudEditor.addEventListener('click', () => {
+      closeControllerSettingsModal();
+      workingHudLayout = cloneHudLayout(savedFpsHudLayout);
+      activateTopTab('hud-editor');
+    });
+  }
+  if (setHapticLevelGroup) {
+    setHapticLevelGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        hapticMs = Number(btn.getAttribute('data-haptic-ms')) || 0;
+        try {
+          localStorage.setItem(HAPTIC_STORAGE_KEY, String(hapticMs));
+        } catch (_e) {}
+        triggerHaptic(18);
+        syncSettingsModalValues();
+      });
+    });
+  }
+  if (btnResetCtrlSettings) {
+    btnResetCtrlSettings.addEventListener('click', () => {
+      triggerHaptic(18);
+      clearGamePrefs(activeConfig.id);
+      syncUIWithState({
+        mode: currentHostMode,
+        game: rawGameDefaults
+      });
+      syncSettingsModalValues();
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 19. Pairing Modal & Demo Preview Mode Switchers
+  // --------------------------------------------------------------------------
+  if (lobbyRoomBadge) {
+    lobbyRoomBadge.addEventListener('click', (e) => {
+      if (e.target.closest('.demo-switch-btn')) return;
+      if (pairingBackdrop) pairingBackdrop.classList.add('is-open');
+      if (roomCodeInput) {
+        roomCodeInput.value = transport.roomCode || '';
+        roomCodeInput.focus();
+      }
+    });
+  }
+
+  if (btnConnectRoom) {
+    btnConnectRoom.addEventListener('click', () => {
+      const code = (roomCodeInput ? roomCodeInput.value : '').trim().toUpperCase();
+      if (code.length !== 4) {
+        if (pairingError) pairingError.textContent = 'Please enter a 4-letter Room Code.';
+        return;
+      }
+      tryLockLandscapeOrientation();
+      transport.connectToRoom(code);
+    });
+  }
+
+  if (roomCodeInput) {
+    roomCodeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (btnConnectRoom) btnConnectRoom.click();
+      }
+    });
+  }
+
+  if (btnCancelPairing) {
+    btnCancelPairing.addEventListener('click', () => {
+      if (pairingBackdrop) pairingBackdrop.classList.remove('is-open');
+    });
+  }
+
+  const DEMO_PROFILES = [
+    {
+      id: 'subway-surfers',
+      title: 'Subway Surfers',
+      controllerType: 'swipe-4way',
+      leftDockLabel: 'PLAY / TAP',
+      rightDockLabel: 'HOVERBOARD',
+      menuHint: 'TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD'
+    },
+    {
+      id: 'crossy-road',
+      title: 'Crossy Road',
+      controllerType: 'dpad',
+      holdMode: false,
+      leftDockLabel: 'PLAY / TAP',
+      rightDockLabel: 'JUMP',
+      menuHint: 'D-PAD TO HOP • TAP PLAY ON MENU'
+    },
+    {
+      id: 'stickman-hook',
+      title: 'Stickman Hook',
+      controllerType: 'one-button',
+      primaryLabel: 'TAP / HOLD',
+      startLabel: 'PLAY / RETRY',
+      menuHint: 'HOLD TO SWING • SWIPE FOR LEVELS'
+    },
+    {
+      id: 'temple-run-2',
+      title: 'Temple Run 2',
+      controllerType: 'tilt-swipe',
+      deadzoneDeg: 14,
+      maxSteerDeg: 45,
+      leftDockLabel: 'RUN / TAP',
+      rightDockLabel: 'POWERUP',
+      menuHint: 'TILT TO SHIFT LANES • TAP SLIDE OR JUMP'
+    },
+    {
+      id: 'dinosaur-game',
+      title: 'Dino Game',
+      controllerType: 'jump-duck',
+      leftDockLabel: 'START / RETRY',
+      menuHint: 'LEFT: HOLD DUCK • RIGHT: JUMP'
+    },
+    {
+      id: 'tunnel-rush',
+      title: 'Tunnel Rush',
+      controllerType: 'steer-2way',
+      promptModeOnLaunch: false,
+      defaultTriggerAngleDeg: 35,
+      rightPedalLabel: 'SELECT / B',
+      menuHint: 'TILT OR ARROWS TO BROWSE • SELECT TO CONFIRM'
+    },
+    {
+      id: 'mr-racer',
+      title: 'MR RACER',
+      controllerType: 'gyro-racer',
+      deadzoneDeg: 16,
+      maxSteerDeg: 65,
+      menuHint: 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS'
+    },
+    {
+      id: 'blockheads',
+      title: 'Blockheads',
+      controllerType: 'fps-claw',
+      gyroAimSensitivity: 0.45,
+      gyroAimEnabled: true,
+      menuHint: 'USE TRACKPAD TAB FOR MENUS • CLAW FIRE + GYRO AIM IN MATCH',
+      keys: { up: 'w', down: 's', left: 'a', right: 'd', jump: 'Space', reload: 'r' }
+    }
+  ];
+
+  let demoProfileIdx = 0;
+
+  function launchDemoProfile(idx) {
+    demoProfileIdx = ((idx % DEMO_PROFILES.length) + DEMO_PROFILES.length) % DEMO_PROFILES.length;
+    syncUIWithState({
+      mode: 'playing',
+      game: DEMO_PROFILES[demoProfileIdx]
+    });
+  }
+
+  if (btnDemoMode) {
+    btnDemoMode.addEventListener('click', () => {
+      tryLockLandscapeOrientation();
+      transport.enableDemoMode();
+      if (pairingBackdrop) pairingBackdrop.classList.remove('is-open');
+    });
+  }
+
+  if (demoSwitchToSwipeBtn) {
+    demoSwitchToSwipeBtn.addEventListener('click', () => launchDemoProfile(0));
+  }
+  if (demoSwitchToDpadBtn) {
+    demoSwitchToDpadBtn.addEventListener('click', () => launchDemoProfile(1));
+  }
+  if (demoSwitchToOneBtn) {
+    demoSwitchToOneBtn.addEventListener('click', () => launchDemoProfile(2));
+  }
+  if (demoSwitchToGyroBtn) {
+    demoSwitchToGyroBtn.addEventListener('click', () => launchDemoProfile(5));
+  }
+  if (demoSwitchToRacerBtn) {
+    demoSwitchToRacerBtn.addEventListener('click', () => launchDemoProfile(6));
+  }
+  if (demoSwitchToFpsBtn) {
+    demoSwitchToFpsBtn.addEventListener('click', () => launchDemoProfile(7));
+  }
+  if (demoCycleModeBtn) {
+    demoCycleModeBtn.addEventListener('click', () => {
+      launchDemoProfile(demoProfileIdx + 1);
+    });
+  }
+
+  function resizeAllCanvases() {
+    swipeRenderers.forEach((fn) => {
+      try {
+        fn();
+      } catch (_e) {}
+    });
+  }
+
+  window.addEventListener('resize', resizeAllCanvases);
+  setTimeout(resizeAllCanvases, 50);
+
+  // Boot Transport
+  transport.init();
 })();

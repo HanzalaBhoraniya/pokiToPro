@@ -810,7 +810,7 @@ function isDuplicateDualPathInput(packet, nowTs) {
         ? packet.seq & 0xff
         : null;
   if (sb === null) return false;
-  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}`;
+  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}|${packet.dx ?? ''}|${packet.dy ?? ''}`;
   const prevTs = recentInputSeqTimestamps.get(keySig);
   if (typeof prevTs === 'number' && nowTs - prevTs < 450) {
     return true;
@@ -939,13 +939,15 @@ async function handleControllerInputPacket(packet) {
     return;
   }
 
-  // 3. In-Game Fast-Lane Packets (key, keyDown, keyUp, releaseAll, startTap)
+  // 3. In-Game & Trackpad Fast-Lane Packets (key, keyDown, keyUp, releaseAll, startTap, mouseDelta, mouseAction)
   if (
     packet.type === 'key' ||
     packet.type === 'keyDown' ||
     packet.type === 'keyUp' ||
     packet.type === 'releaseAll' ||
-    packet.type === 'startTap'
+    packet.type === 'startTap' ||
+    packet.type === 'mouseDelta' ||
+    packet.type === 'mouseAction'
   ) {
     const nowInGameTs = Date.now();
     if (isDuplicateDualPathInput(packet, nowInGameTs)) {

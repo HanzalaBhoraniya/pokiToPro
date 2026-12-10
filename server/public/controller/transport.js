@@ -31,8 +31,10 @@
   const OP_START_TAP = 0x14;
   const OP_LOBBY_NAV = 0x15;
   const OP_COMMAND = 0x16;
+  const OP_MOUSE_DELTA = 0x20;
+  const OP_MOUSE_ACTION = 0x21;
 
-  // Shared Key ID Table (1..9)
+  // Shared Key ID Table (1..14)
   const KEY_TO_ID = {
     ArrowUp: 1,
     ArrowDown: 2,
@@ -47,7 +49,33 @@
     KeyH: 8,
     c: 9,
     C: 9,
-    KeyC: 9
+    KeyC: 9,
+    w: 10,
+    W: 10,
+    KeyW: 10,
+    a: 11,
+    A: 11,
+    KeyA: 11,
+    s: 12,
+    S: 12,
+    KeyS: 12,
+    d: 13,
+    D: 13,
+    KeyD: 13,
+    r: 14,
+    R: 14,
+    KeyR: 14
+  };
+
+  // Mouse Action ID Table (1..7)
+  const MOUSE_ACTION_TO_ID = {
+    leftDown: 1,
+    leftUp: 2,
+    leftClick: 3,
+    rightDown: 4,
+    rightUp: 5,
+    rightClick: 6,
+    scrollY: 7
   };
 
   // Lobby Nav ID Table (1..5)
@@ -703,6 +731,26 @@
           bypassBackpressure: true
         };
       }
+      if (type === 'mouseDelta') {
+        const dx = Math.max(-127, Math.min(127, Math.round(Number(packet.dx) || 0)));
+        const dy = Math.max(-127, Math.min(127, Math.round(Number(packet.dy) || 0)));
+        return {
+          frame: new Uint8Array([OP_MOUSE_DELTA, dx & 0xff, dy & 0xff, seqByte]),
+          bypassBackpressure: false
+        };
+      }
+      if (type === 'mouseAction') {
+        const actionId = MOUSE_ACTION_TO_ID[packet.action];
+        if (!actionId) return null;
+        const paramInt8 =
+          packet.action === 'scrollY'
+            ? Math.max(-127, Math.min(127, Math.round(Number(packet.deltaY) || 0)))
+            : 0;
+        return {
+          frame: new Uint8Array([OP_MOUSE_ACTION, actionId, paramInt8 & 0xff, seqByte]),
+          bypassBackpressure: packet.action !== 'scrollY'
+        };
+      }
       return null;
     }
 
@@ -724,6 +772,9 @@
       if (packet.action !== undefined) compactPacket.action = packet.action;
       if (packet.muted !== undefined) compactPacket.muted = packet.muted;
       if (packet.startTap !== undefined) compactPacket.startTap = packet.startTap;
+      if (packet.dx !== undefined) compactPacket.dx = packet.dx;
+      if (packet.dy !== undefined) compactPacket.dy = packet.dy;
+      if (packet.deltaY !== undefined) compactPacket.deltaY = packet.deltaY;
 
       if (this.isDemoMode) {
         return { sent: true, transport: 'demo', packet: compactPacket };
@@ -748,11 +799,13 @@
         }
       }
 
-      // Always emit over Socket.IO relay when connected as redundant zero-drop delivery
+      // Always emit discrete inputs over Socket.IO relay when connected as redundant zero-drop delivery
       // (both P2P binary and Socket.IO relay share seqByte, so the PC executes whichever
-      // arrives first and deduplicates the second copy in O(1)).
+      // arrives first and deduplicates the second copy in O(1)). For high-frequency mouseDelta,
+      // only fall back to Socket.IO relay when P2P DataChannel did not carry the frame.
       let sentOverRelay = false;
-      if (this.socket && this.socket.connected && this.isPaired && this.roomCode) {
+      const shouldRelay = !(sentOverP2P && packet.type === 'mouseDelta');
+      if (shouldRelay && this.socket && this.socket.connected && this.isPaired && this.roomCode) {
         this.socket.emit('relay:input', {
           ...compactPacket,
           roomCode: this.roomCode,

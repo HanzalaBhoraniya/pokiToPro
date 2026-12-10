@@ -31,8 +31,10 @@
   const OP_START_TAP = 0x14;
   const OP_LOBBY_NAV = 0x15;
   const OP_COMMAND = 0x16;
+  const OP_MOUSE_DELTA = 0x20;
+  const OP_MOUSE_ACTION = 0x21;
 
-  // Shared Key ID Table (1..9)
+  // Shared Key ID Table (1..14)
   const ID_TO_KEY = {
     1: 'ArrowUp',
     2: 'ArrowDown',
@@ -42,7 +44,23 @@
     6: 'Escape',
     7: 'Enter',
     8: 'h',
-    9: 'c'
+    9: 'c',
+    10: 'w',
+    11: 'a',
+    12: 's',
+    13: 'd',
+    14: 'r'
+  };
+
+  // Mouse Action ID Table (1..7)
+  const ID_TO_MOUSE_ACTION = {
+    1: 'leftDown',
+    2: 'leftUp',
+    3: 'leftClick',
+    4: 'rightDown',
+    5: 'rightUp',
+    6: 'rightClick',
+    7: 'scrollY'
   };
 
   // Lobby Nav ID Table (1..5)
@@ -749,6 +767,38 @@
               cmdPacket.muted = bytes[2] === 1;
             }
             forwardInputToBackground(cmdPacket);
+          }
+          return;
+        }
+
+        // 0x20 Mouse Delta (3 or 4 bytes: [0x20, dxUint8, dyUint8, seqByte?])
+        if (opcode === OP_MOUSE_DELTA && bytes.length >= 3) {
+          const dx = bytes[1] > 127 ? bytes[1] - 256 : bytes[1];
+          const dy = bytes[2] > 127 ? bytes[2] - 256 : bytes[2];
+          forwardInputToBackground({
+            type: 'mouseDelta',
+            dx,
+            dy,
+            seq: ++offscreenSeqCounter,
+            seqByte: bytes.length >= 4 ? bytes[3] : undefined,
+            pcRecvTs
+          });
+          return;
+        }
+
+        // 0x21 Mouse Action (3 or 4 bytes: [0x21, actionId, paramUint8, seqByte?])
+        if (opcode === OP_MOUSE_ACTION && bytes.length >= 3) {
+          const action = ID_TO_MOUSE_ACTION[bytes[1]];
+          if (action) {
+            const deltaY = bytes[2] > 127 ? bytes[2] - 256 : bytes[2];
+            forwardInputToBackground({
+              type: 'mouseAction',
+              action,
+              deltaY,
+              seq: ++offscreenSeqCounter,
+              seqByte: bytes.length >= 4 ? bytes[3] : undefined,
+              pcRecvTs
+            });
           }
           return;
         }

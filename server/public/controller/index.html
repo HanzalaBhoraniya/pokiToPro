@@ -6,350 +6,903 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#09090B" />
+    <meta name="theme-color" content="#0B0B0F" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="PokiPro" />
-    <title>Poki to Pro — Smart TV Controller</title>
+    <title>Poki to Pro — Smart TV Handheld Controller</title>
     <link rel="manifest" href="/controller/manifest.json" />
     <link rel="icon" type="image/svg+xml" href="/controller/icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Space+Grotesk:wght@700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Orbitron:wght@700;800&family=Space+Grotesk:wght@700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/controller/styles.css" />
   </head>
   <body>
     <main class="controller-root" id="controller-root">
+      <!-- Ambient Top-Center Cyber Violet Radial Spotlight -->
+      <div aria-hidden="true" class="ambient-violet-spotlight"></div>
+
       <!-- ===================================================================
-           VIEW A — SMART TV NAVIGATION REMOTE (mode === 'lobby')
+           FULL-SCREEN PORTRAIT ROTATE OVERLAY (#rotate-landscape-overlay)
+           Prompts iOS Safari & portrait mobile browsers to rotate to landscape
+           =================================================================== -->
+      <aside
+        class="rotate-landscape-overlay"
+        id="rotate-landscape-overlay"
+        aria-label="Rotate Phone to Landscape"
+      >
+        <div class="rotate-overlay-card">
+          <div class="rotate-phone-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 64 64"
+              width="56"
+              height="56"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="18" y="8" width="28" height="48" rx="5" class="phone-rect" />
+              <line x1="29" y1="50" x2="35" y2="50" />
+              <path d="M52 22a22 22 0 0 1 0 20" stroke="#00E5FF" />
+              <polyline points="55 37 52 42 47 39" stroke="#00E5FF" />
+            </svg>
+          </div>
+          <div class="rotate-kicker">HANDHELD CONSOLE LOCK</div>
+          <h2 class="rotate-title">Rotate Phone to Landscape</h2>
+          <p class="rotate-desc">
+            Turn your phone sideways for the 844×390 split-thumb console cockpit and multi-touch
+            trackpad.
+          </p>
+          <button type="button" class="rotate-dismiss-btn" id="btn-dismiss-rotate">
+            Continue Anyway
+          </button>
+        </div>
+      </aside>
+
+      <!-- ===================================================================
+           SHARED 44PX TOP HARDWARE BAR (#shared-top-bar)
+           Visible across TV Lobby, all 8 Gamepad profiles, Trackpad, and HUD Editor
+           =================================================================== -->
+      <header class="top-hardware-bar" id="shared-top-bar">
+        <!-- Left: Active Game Title + Controller Mode Pill + Contextual Quick Actions -->
+        <div class="hw-bar-left">
+          <span class="hw-brand-title" id="header-active-title">POKI TO PRO</span>
+          <span class="hw-mode-pill" id="header-mode-badge">TV REMOTE</span>
+
+          <button
+            type="button"
+            class="hw-context-pill"
+            id="btn-steer-mode-toggle"
+            style="display: none"
+            title="Switch between Gyro Wheel and 2-Arrow Pedals"
+          >
+            MODE: GYRO
+          </button>
+
+          <button
+            type="button"
+            class="hw-context-pill"
+            id="btn-open-hud-editor"
+            style="display: none"
+            title="Customize FPS Claw HUD Layout"
+          >
+            HUD EDITOR
+          </button>
+
+          <button
+            type="button"
+            class="hw-context-pill"
+            id="btn-portrait-ios-perm"
+            style="display: none"
+            title="Enable iOS Motion Sensors"
+          >
+            ENABLE TILT
+          </button>
+
+          <button
+            type="button"
+            class="demo-switch-btn"
+            id="demo-cycle-mode-btn"
+            style="display: none"
+          >
+            NEXT DEMO ▶
+          </button>
+        </div>
+
+        <!-- Center: Segmented Tab Toggle [ GAMEPAD | TRACKPAD ] -->
+        <div
+          role="tablist"
+          aria-label="Controller Mode Switcher"
+          class="hw-tab-switcher"
+          id="hw-tab-switcher"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="hw-tab-btn is-active"
+            id="tab-btn-gamepad"
+            data-tab-target="gamepad"
+          >
+            GAMEPAD
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="hw-tab-btn"
+            id="tab-btn-trackpad"
+            data-tab-target="trackpad"
+          >
+            TRACKPAD
+          </button>
+        </div>
+
+        <!-- Right: Live Telemetry Pill + Pause + Mute + Settings Gear + HOME -->
+        <div class="hw-bar-right">
+          <div role="status" class="ping-pill mode-p2p" id="playing-ping-pill">
+            <span class="ping-dot"></span>
+            <span id="playing-ping-text">P2P • 4ms</span>
+          </div>
+
+          <button
+            type="button"
+            class="hw-icon-btn"
+            id="btn-hw-pause"
+            aria-label="Pause Game"
+            title="Pause (Esc)"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+              <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="hw-icon-btn"
+            id="btn-hw-mute"
+            aria-label="Toggle Mute"
+            title="Mute / Unmute"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="hw-icon-btn"
+            id="btn-controller-settings"
+            aria-label="Controller Settings"
+            title="Controller Settings"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="17"
+              height="17"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="3"></circle>
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+              ></path>
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="hw-btn-home"
+            id="btn-hw-home"
+            aria-label="Return Home"
+          >
+            HOME
+          </button>
+        </div>
+      </header>
+
+      <!-- ===================================================================
+           SCREEN 1 — SMART TV LOBBY REMOTE (#view-lobby)
+           3-Column Split-Thumb Cockpit: Left 35% (◀ | ▶) | Center 30% (Room + LAUNCH/OK) | Right 35% (▲ / ▼)
            =================================================================== -->
       <section class="view-layer is-active" id="view-lobby" aria-label="Smart TV Lobby Remote">
-        <header class="top-strip">
-          <div class="strip-left">
-            <div class="ping-pill mode-p2p" id="lobby-ping-pill">
-              <span class="ping-dot"></span>
-              <span id="lobby-ping-text">P2P • 4ms</span>
-            </div>
-          </div>
-          <div class="strip-right">
+        <div class="cockpit-grid grid-35-30-35 lobby-stage">
+          <!-- Left Thumb Zone (35% width): Side-by-Side Left & Right Pads -->
+          <section aria-label="Horizontal Lobby Navigation" class="split-2col">
             <button
               type="button"
-              class="demo-switch-btn"
-              id="demo-switch-to-swipe"
-              style="display: none"
+              class="console-pad dpad-bevel"
+              id="dpad-left"
+              aria-label="Navigate Left"
             >
-              SWIPE ▶
+              <span class="pad-chevron">◀</span>
             </button>
             <button
               type="button"
-              class="demo-switch-btn"
-              id="demo-switch-to-onebtn"
-              style="display: none"
+              class="console-pad dpad-bevel"
+              id="dpad-right"
+              aria-label="Navigate Right"
             >
-              1-BTN ▶
+              <span class="pad-chevron">▶</span>
             </button>
-            <button
-              type="button"
-              class="demo-switch-btn"
-              id="demo-switch-to-dpad"
-              style="display: none"
-            >
-              D-PAD ▶
-            </button>
-            <button
-              type="button"
-              class="demo-switch-btn demo-switch-cyan"
-              id="demo-switch-to-gyro"
-              style="display: none"
-            >
-              GYRO ▶
-            </button>
-            <button
-              type="button"
-              class="demo-switch-btn demo-switch-cyan"
-              id="demo-switch-to-racer"
-              style="display: none"
-            >
-              RACER ▶
-            </button>
-            <div class="room-badge tabular" id="lobby-room-badge" title="Tap to change Room Code">
-              ROOM: <span id="lobby-room-code">ABCD</span>
-            </div>
-          </div>
-        </header>
+          </section>
 
-        <div class="lobby-stage">
-          <div class="lobby-spacer"></div>
-
-          <!-- 280px Circular Carbon Glass D-Pad -->
-          <div class="dpad-shell" role="group" aria-label="Directional Pad">
-            <div class="dpad-inner-ring"></div>
-
-            <button type="button" class="dpad-dir dpad-up" id="dpad-up" aria-label="Up">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="18 15 12 9 6 15"></polyline>
-              </svg>
-            </button>
-            <button type="button" class="dpad-dir dpad-down" id="dpad-down" aria-label="Down">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-            <button type="button" class="dpad-dir dpad-left" id="dpad-left" aria-label="Left">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="15 18 9 12 15 6"></polyline>
-              </svg>
-            </button>
-            <button type="button" class="dpad-dir dpad-right" id="dpad-right" aria-label="Right">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </button>
-
-            <!-- Centered 104px Solid Electric Cyan OK / PLAY Button -->
-            <button type="button" class="dpad-ok" id="dpad-ok" aria-label="OK Play">
-              <span>OK / PLAY</span>
-            </button>
-          </div>
-
-          <div class="lobby-footer-hint">
-            <div class="last-input-readout" id="last-input-readout">
-              Swipe or Tap D-Pad to Browse TV • OK to Launch
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ===================================================================
-           VIEW B1, B2 & B4 — PORTRAIT IN-GAME CONTROLLERS (swipe-4way, dpad, one-button)
-           =================================================================== -->
-      <section class="view-layer" id="view-playing" aria-label="In-Game Portrait Controller">
-        <header class="top-strip">
-          <div class="strip-left">
-            <div class="ping-pill mode-p2p" id="playing-ping-pill">
-              <span class="ping-dot"></span>
-              <span id="playing-ping-text">P2P • 4ms</span>
-            </div>
-            <button
-              type="button"
-              class="demo-switch-btn"
-              id="demo-cycle-mode-btn"
-              style="display: none"
-            >
-              TRY 1-BTN ▶
-            </button>
-          </div>
-
-          <div class="strip-right">
-            <button
-              type="button"
-              class="tilt-strip-pill"
-              id="btn-portrait-ios-perm"
-              style="display: none"
-              title="Enable Motion Sensors for Portrait Lane Tilt"
-            >
-              ENABLE TILT
-            </button>
-            <button
-              type="button"
-              class="tilt-strip-pill"
-              id="btn-lane-recenter"
-              style="display: none"
-              title="Silently align lane state back to Center"
-            >
-              CENTER
-            </button>
-            <button
-              type="button"
-              class="tilt-strip-pill tilt-toggle-pill is-on"
-              id="btn-tilt-toggle"
-              style="display: none"
-              title="Toggle Portrait Tilt Lane Shifting On or Off"
-            >
-              TILT: ON
-            </button>
-            <button
-              type="button"
-              class="hw-icon-btn"
-              id="btn-controller-settings"
-              aria-label="Controller Settings"
-              title="Controller Settings"
-            >
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-              </svg>
-            </button>
-            <button type="button" class="hw-icon-btn" id="btn-hw-pause" aria-label="Pause Game" title="Pause (Esc)">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="5" width="4" height="14" rx="1"></rect>
-                <rect x="14" y="5" width="4" height="14" rx="1"></rect>
-              </svg>
-            </button>
-            <button type="button" class="hw-icon-btn" id="btn-hw-mute" aria-label="Toggle Mute" title="Mute / Unmute">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-              </svg>
-            </button>
-            <button type="button" class="hw-btn-home" id="btn-hw-home" aria-label="Return Home">
-              HOME
-            </button>
-          </div>
-        </header>
-
-        <div class="playing-stage">
-          <!-- Upper 72% Option 1: Swipe Arena (controllerType === 'swipe-4way' | 'tilt-swipe') -->
-          <div class="swipe-arena" id="swipe-arena">
-            <canvas class="swipe-canvas" id="swipe-canvas"></canvas>
-
-            <!-- 3-Segment Portrait Lane Indicator (visible when controllerType === 'tilt-swipe') -->
+          <!-- Center Status & Launch Zone (30% width) -->
+          <section aria-label="Room Pairing and Launch Control" class="center-stack">
+            <!-- Top (35% height): Room Code Status Card (Tap to edit room code) -->
             <div
-              class="runner-lane-bar"
-              id="runner-lane-bar"
-              style="display: none"
-              role="group"
-              aria-label="3-Lane Tilt Indicator"
+              class="lobby-room-card carbon-glass"
+              id="lobby-room-badge"
+              title="Tap to change Room Code"
             >
-              <div class="runner-lane-seg" id="lane-seg-left" data-lane="-1">◀ LEFT</div>
-              <div class="runner-lane-seg is-active" id="lane-seg-center" data-lane="0">CENTER</div>
-              <div class="runner-lane-seg" id="lane-seg-right" data-lane="1">RIGHT ▶</div>
+              <div class="room-code-line tabular">
+                ROOM: <span id="lobby-room-code">ABCD</span>
+              </div>
+              <div class="room-status-line">
+                <span class="status-emerald-dot"></span>
+                <span id="last-input-readout">Connected • Ready</span>
+              </div>
+
+              <!-- Demo Preview Mode Quick-Jump Pills -->
+              <div class="demo-pill-row" id="demo-lobby-row">
+                <button
+                  type="button"
+                  class="demo-switch-btn"
+                  id="demo-switch-to-swipe"
+                  style="display: none"
+                >
+                  SWIPE
+                </button>
+                <button
+                  type="button"
+                  class="demo-switch-btn"
+                  id="demo-switch-to-dpad"
+                  style="display: none"
+                >
+                  D-PAD
+                </button>
+                <button
+                  type="button"
+                  class="demo-switch-btn"
+                  id="demo-switch-to-onebtn"
+                  style="display: none"
+                >
+                  1-BTN
+                </button>
+                <button
+                  type="button"
+                  class="demo-switch-btn demo-switch-cyan"
+                  id="demo-switch-to-gyro"
+                  style="display: none"
+                >
+                  STEER
+                </button>
+                <button
+                  type="button"
+                  class="demo-switch-btn demo-switch-cyan"
+                  id="demo-switch-to-racer"
+                  style="display: none"
+                >
+                  RACER
+                </button>
+                <button
+                  type="button"
+                  class="demo-switch-btn demo-switch-cyan"
+                  id="demo-switch-to-fps"
+                  style="display: none"
+                >
+                  FPS CLAW
+                </button>
+              </div>
             </div>
 
-            <span class="edge-chevron up is-flashed" id="guide-up">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"></polyline></svg>
-            </span>
-            <span class="edge-chevron down" id="guide-down">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </span>
-            <span class="edge-chevron left" id="guide-left">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-            </span>
-            <span class="edge-chevron right" id="guide-right">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-            </span>
-
-            <div class="arena-vector-graphic" id="arena-vector-graphic">
-              <svg viewBox="0 0 80 180" width="64" height="148" fill="none">
-                <defs>
-                  <linearGradient id="cyanBeam" x1="40" y1="145" x2="40" y2="24" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.25" />
-                    <stop offset="100%" stop-color="#00E5FF" stop-opacity="1" />
-                  </linearGradient>
-                </defs>
-                <line x1="40" y1="140" x2="40" y2="26" stroke="url(#cyanBeam)" stroke-width="3.5" stroke-linecap="round" />
-                <polyline points="26 42 40 24 54 42" stroke="#00E5FF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-                <circle cx="40" cy="144" r="7" stroke="#00E5FF" stroke-width="2.2" fill="#09090B" />
-                <circle cx="40" cy="144" r="3" fill="#00E5FF" />
+            <!-- Bottom (65% height): Solid Cyber Violet LAUNCH / OK -->
+            <button
+              type="button"
+              class="console-pad btn-cyber-violet lobby-launch-btn"
+              id="dpad-ok"
+              aria-label="Launch Game OK"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="32"
+                height="32"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
               </svg>
-            </div>
-
-            <div class="arena-hud-bottom">
-              <span id="swipe-menu-hint">TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD</span> • <span id="arena-game-title">SUBWAY SURFERS</span>
-            </div>
-          </div>
-
-          <!-- Upper 72% Option 2: In-Game Tactile 4-Way Arcade D-Pad (controllerType === 'dpad') -->
-          <div class="ingame-dpad-arena" id="ingame-dpad-arena" style="display: none">
-            <div class="ingame-dpad-grid" role="group" aria-label="In-Game Arcade D-Pad">
-              <button type="button" class="arcade-dpad-btn up" id="ingame-dpad-up" aria-label="Up">
-                <span class="dpad-arrow">▲</span>
-                <span class="dpad-sub" id="ingame-dpad-up-label">UP</span>
-              </button>
-              <button type="button" class="arcade-dpad-btn left" id="ingame-dpad-left" aria-label="Left">
-                <span class="dpad-arrow">◀</span>
-                <span class="dpad-sub">LEFT</span>
-              </button>
-              <div class="arcade-dpad-pivot"></div>
-              <button type="button" class="arcade-dpad-btn right" id="ingame-dpad-right" aria-label="Right">
-                <span class="dpad-arrow">▶</span>
-                <span class="dpad-sub">RIGHT</span>
-              </button>
-              <button type="button" class="arcade-dpad-btn down" id="ingame-dpad-down" aria-label="Down">
-                <span class="dpad-arrow">▼</span>
-                <span class="dpad-sub">DOWN</span>
-              </button>
-            </div>
-
-            <div class="arena-hud-bottom">
-              <span id="dpad-menu-hint">D-PAD TO HOP • TAP PLAY ON MENU</span> • <span id="dpad-game-title">CROSSY ROAD</span>
-            </div>
-          </div>
-
-          <!-- Upper 76% Option 3: One-Button Giant Tap/Hold Pad + Swipe-for-Menu-Arrows (controllerType === 'one-button') -->
-          <div class="one-button-arena" id="one-button-arena" style="display: none">
-            <canvas class="onebtn-canvas" id="onebtn-canvas"></canvas>
-
-            <span class="edge-chevron up" id="onebtn-guide-up" aria-hidden="true">▲</span>
-            <span class="edge-chevron down" id="onebtn-guide-down" aria-hidden="true">▼</span>
-            <span class="edge-chevron left" id="onebtn-guide-left" aria-hidden="true">◀</span>
-            <span class="edge-chevron right" id="onebtn-guide-right" aria-hidden="true">▶</span>
-
-            <div class="onebtn-center-ring" id="onebtn-center-ring">
-              <span class="onebtn-main-label" id="onebtn-main-label">SWING</span>
-              <span class="onebtn-sub-label" id="onebtn-sub-label">SPACE • ACTION</span>
-            </div>
-
-            <div class="arena-hud-bottom">
-              <span id="onebtn-menu-hint">HOLD TO SWING • SWIPE FOR LEVELS</span> • <span id="onebtn-game-title">STICKMAN HOOK</span>
-            </div>
-          </div>
-
-          <!-- Upper 76% Option 4: Dual-Thumb Split Jump & Duck Arena (controllerType === 'jump-duck') -->
-          <div class="jump-duck-arena" id="jump-duck-arena" style="display: none">
-            <div class="jump-duck-grid" role="group" aria-label="Dual-Thumb Jump and Duck Pedals">
-              <button type="button" class="jd-pedal jd-pedal-duck" id="btn-jd-duck" aria-label="Hold Duck">
-                <span class="jd-chevron" aria-hidden="true">▼</span>
-                <span class="jd-label">DUCK</span>
-                <span class="jd-sublabel">HOLD • DOWN</span>
-              </button>
-              <button type="button" class="jd-pedal jd-pedal-jump" id="btn-jd-jump" aria-label="Tap or Hold Jump">
-                <span class="jd-chevron" aria-hidden="true">▲</span>
-                <span class="jd-label">JUMP</span>
-                <span class="jd-sublabel">TAP / HOLD • UP</span>
-              </button>
-            </div>
-
-            <div class="arena-hud-bottom jd-hud-bottom">
-              <span id="jd-menu-hint">LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP</span> • <span id="jd-game-title">DINO GAME</span>
-            </div>
-          </div>
-
-          <!-- Lower 28% — 2-Button Console Action Dock (swipe-4way & dpad) -->
-          <div class="action-dock" id="action-dock">
-            <button type="button" class="dock-btn dock-btn-start" id="btn-dock-start">
-              <span class="dock-btn-main" id="btn-dock-start-label">PLAY / TAP</span>
+              <span class="pad-title">LAUNCH / OK</span>
             </button>
-            <button type="button" class="dock-btn dock-btn-action" id="btn-dock-action">
-              <span class="dock-btn-main" id="btn-dock-action-label">HOVERBOARD</span>
-            </button>
-          </div>
+          </section>
 
-          <!-- Lower 24% — Full-Width One-Button Dock (controllerType === 'one-button') -->
-          <div class="one-button-dock" id="one-button-dock" style="display: none">
-            <button type="button" class="onebtn-start-btn" id="btn-onebtn-start">
-              <span class="onebtn-start-main" id="btn-onebtn-start-label">PLAY / TAP</span>
-              <span class="onebtn-start-sub" id="btn-onebtn-start-sub">PLAY • RETRY TAP</span>
+          <!-- Right Thumb Zone (35% width): Vertically Stacked Up & Down Pads -->
+          <section aria-label="Vertical Lobby Navigation" class="split-2row">
+            <button
+              type="button"
+              class="console-pad dpad-bevel"
+              id="dpad-up"
+              aria-label="Navigate Up"
+            >
+              <span class="pad-chevron">▲</span>
             </button>
-          </div>
-
-          <!-- Lower 24% — Full-Width Jump-Duck Start/Retry Dock (controllerType === 'jump-duck') -->
-          <div class="jump-duck-dock" id="jump-duck-dock" style="display: none">
-            <button type="button" class="jd-start-btn" id="btn-jd-start">
-              <span class="jd-start-main" id="btn-jd-start-label">START / RETRY</span>
-              <span class="jd-start-sub">TAP TO RUN</span>
+            <button
+              type="button"
+              class="console-pad dpad-bevel"
+              id="dpad-down"
+              aria-label="Navigate Down"
+            >
+              <span class="pad-chevron">▼</span>
             </button>
-          </div>
+          </section>
         </div>
       </section>
 
       <!-- ===================================================================
-           VIEW B3 — LANDSCAPE STEERING COCKPIT (controllerType === 'steer-2way' | 'gyro-steer' | 'gyro-racer')
-           Strict 2-Row 844x390 Layout: 48px Header + Dual-Mode (GYRO Wheel vs 2-Arrow Pedals) or 3-Zone Racing Cockpit
+           IN-GAME LANDSCAPE CONTROLLERS (#view-playing)
+           Contains:
+             - Screen 2: Ambidextrous Swipe (swipe-4way)
+             - Screen 3: Split-Thumb Arcade D-Pad (dpad)
+             - Screen 5: Two-Sided One-Button (one-button)
+             - Screen 6: 3-Lane Tilt + Pad (tilt-swipe)
+             - Screen 8: Split Jump & Duck (jump-duck)
+             - Screen 10: 3-Finger Claw FPS Shooter (fps-claw)
+           =================================================================== -->
+      <section class="view-layer" id="view-playing" aria-label="In-Game Handheld Controller">
+        <div class="playing-stage">
+          <!-- ===============================================================
+               SCREEN 2 — AMBIDEXTROUS SWIPE RUNNER (#swipe-arena, swipe-4way)
+               Left 36% 4-Way Swipe Pad | Center 28% PLAY/TAP & HOVERBOARD | Right 36% 4-Way Swipe Pad
+               =============================================================== -->
+          <div class="cockpit-grid grid-36-28-36" id="swipe-arena">
+            <!-- Left Thumb Zone (36% width): Recessed Carbon Glass Swipe Pad -->
+            <section
+              aria-label="Left Thumb Swipe Pad"
+              class="swipe-pad-box"
+              id="swipe-pad-left"
+            >
+              <canvas class="swipe-canvas" id="swipe-canvas"></canvas>
+              <span class="swipe-dir-hint top" id="guide-up">▲</span>
+              <div class="swipe-middle-row">
+                <span class="swipe-dir-hint" id="guide-left">◀</span>
+                <div class="swipe-center-vector" id="arena-vector-graphic">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#00E5FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="19" x2="12" y2="5"></line>
+                    <polyline points="5 12 12 5 19 12"></polyline>
+                  </svg>
+                  <div class="swipe-beam-line"></div>
+                  <div class="swipe-origin-dot"><span></span></div>
+                </div>
+                <span class="swipe-dir-hint" id="guide-right">▶</span>
+              </div>
+              <div class="swipe-bottom-col">
+                <span class="swipe-dir-hint" id="guide-down">▼</span>
+                <span class="swipe-caption">SWIPE</span>
+              </div>
+            </section>
+
+            <!-- Center Action Zone (28% width): PLAY / TAP + HOVERBOARD -->
+            <section aria-label="Center Action Triggers" class="center-stack" id="action-dock">
+              <button
+                type="button"
+                class="console-pad btn-cyber-violet flex-1"
+                id="btn-dock-start"
+              >
+                <span class="pad-title" id="btn-dock-start-label">PLAY / TAP</span>
+              </button>
+              <button
+                type="button"
+                class="console-pad carbon-glass flex-1"
+                id="btn-dock-action"
+              >
+                <span class="pad-title" id="btn-dock-action-label">HOVERBOARD</span>
+              </button>
+              <div class="cockpit-micro-hint" id="swipe-menu-hint">
+                TAP PLAY TO START • DOUBLE-TAP OR B FOR HOVERBOARD
+              </div>
+            </section>
+
+            <!-- Right Thumb Zone (36% width): Mirrored Recessed Carbon Glass Swipe Pad -->
+            <section
+              aria-label="Right Thumb Swipe Pad"
+              class="swipe-pad-box"
+              id="swipe-pad-right"
+            >
+              <canvas class="swipe-canvas" id="swipe-canvas-right"></canvas>
+              <span class="swipe-dir-hint top" id="guide-up-right">▲</span>
+              <div class="swipe-middle-row">
+                <span class="swipe-dir-hint" id="guide-left-right">◀</span>
+                <div class="swipe-center-vector">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#00E5FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="19" x2="12" y2="5"></line>
+                    <polyline points="5 12 12 5 19 12"></polyline>
+                  </svg>
+                  <div class="swipe-beam-line"></div>
+                  <div class="swipe-origin-dot"><span></span></div>
+                </div>
+                <span class="swipe-dir-hint" id="guide-right-right">▶</span>
+              </div>
+              <div class="swipe-bottom-col">
+                <span class="swipe-dir-hint" id="guide-down-right">▼</span>
+                <span class="swipe-caption">SWIPE</span>
+              </div>
+            </section>
+          </div>
+
+          <!-- ===============================================================
+               SCREEN 3 — SPLIT-THUMB ARCADE D-PAD (#ingame-dpad-arena, dpad)
+               Left 36% (◀ | ▶) | Center 28% (PLAY/TAP & JUMP) | Right 36% (▲ / ▼)
+               =============================================================== -->
+          <div
+            class="cockpit-grid grid-36-28-36"
+            id="ingame-dpad-arena"
+            style="display: none"
+          >
+            <!-- Left Thumb Zone (36% width): Side-by-Side Left & Right Pads -->
+            <section aria-label="Horizontal Directional Pads" class="split-2col">
+              <button
+                type="button"
+                class="console-pad dpad-bevel arcade-dpad-btn left"
+                id="ingame-dpad-left"
+                aria-label="Move Left"
+              >
+                <span class="pad-chevron">◀</span>
+              </button>
+              <button
+                type="button"
+                class="console-pad dpad-bevel arcade-dpad-btn right"
+                id="ingame-dpad-right"
+                aria-label="Move Right"
+              >
+                <span class="pad-chevron">▶</span>
+              </button>
+            </section>
+
+            <!-- Center Action Zone (28% width): PLAY / TAP + JUMP -->
+            <section aria-label="Center Action Triggers" class="center-stack">
+              <button
+                type="button"
+                class="console-pad btn-cyber-violet flex-1"
+                id="btn-dpad-start"
+              >
+                <span class="pad-title" id="btn-dpad-start-label">PLAY / TAP</span>
+              </button>
+              <button
+                type="button"
+                class="console-pad btn-cyan-outline flex-1"
+                id="btn-dpad-action"
+              >
+                <span class="pad-title" id="btn-dpad-action-label">JUMP</span>
+              </button>
+              <div class="cockpit-micro-hint" id="dpad-menu-hint">
+                D-PAD TO HOP • TAP PLAY ON MENU
+              </div>
+            </section>
+
+            <!-- Right Thumb Zone (36% width): Vertically Stacked Up & Down Pads -->
+            <section aria-label="Vertical Directional Pads" class="split-2row">
+              <button
+                type="button"
+                class="console-pad dpad-bevel arcade-dpad-btn up"
+                id="ingame-dpad-up"
+                aria-label="Move Up"
+              >
+                <span class="pad-chevron">▲</span>
+                <span class="sr-only" id="ingame-dpad-up-label">UP</span>
+              </button>
+              <button
+                type="button"
+                class="console-pad dpad-bevel arcade-dpad-btn down"
+                id="ingame-dpad-down"
+                aria-label="Move Down"
+              >
+                <span class="pad-chevron">▼</span>
+              </button>
+            </section>
+          </div>
+
+          <!-- ===============================================================
+               SCREEN 5 — TWO-SIDED ONE-BUTTON ARCADE (#one-button-arena, one-button)
+               Left 36% TAP/HOLD Pad | Center 28% PLAY/RETRY | Right 36% TAP/HOLD Pad
+               =============================================================== -->
+          <div
+            class="cockpit-grid grid-36-28-36"
+            id="one-button-arena"
+            style="display: none"
+          >
+            <!-- Left Thumb Zone (36% width) -->
+            <section
+              aria-label="Left Thumb Tap or Hold Pad"
+              class="recessed-pad onebtn-pad"
+              id="onebtn-pad-left"
+            >
+              <canvas class="onebtn-canvas" id="onebtn-canvas"></canvas>
+              <span class="swipe-dir-hint top" id="onebtn-guide-up">▲</span>
+              <div class="onebtn-middle-row">
+                <span class="swipe-dir-hint" id="onebtn-guide-left">◀</span>
+                <div class="pulse-ring-112" id="onebtn-center-ring">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#00E5FF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"></path>
+                    <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"></path>
+                    <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"></path>
+                    <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>
+                  </svg>
+                  <span class="onebtn-ring-title" id="onebtn-main-label">TAP / HOLD</span>
+                  <span class="sr-only" id="onebtn-sub-label">SPACE</span>
+                </div>
+                <span class="swipe-dir-hint" id="onebtn-guide-right">▶</span>
+              </div>
+              <span class="swipe-dir-hint" id="onebtn-guide-down">▼</span>
+            </section>
+
+            <!-- Center Action Zone (28% width): Full-Height Solid Cyber Violet PLAY / RETRY -->
+            <section aria-label="Play or Retry" class="center-stack" id="one-button-dock">
+              <button
+                type="button"
+                class="console-pad btn-cyber-violet flex-1"
+                id="btn-onebtn-start"
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="1 4 1 10 7 10"></polyline>
+                  <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                </svg>
+                <span class="pad-title" id="btn-onebtn-start-label">PLAY / RETRY</span>
+                <span class="sr-only" id="btn-onebtn-start-sub">TAP</span>
+              </button>
+              <div class="cockpit-micro-hint" id="onebtn-menu-hint">
+                HOLD TO SWING • SWIPE FOR LEVELS
+              </div>
+            </section>
+
+            <!-- Right Thumb Zone (36% width): Mirrored TAP / HOLD Pad -->
+            <section
+              aria-label="Right Thumb Tap or Hold Pad"
+              class="recessed-pad onebtn-pad"
+              id="onebtn-pad-right"
+            >
+              <canvas class="onebtn-canvas" id="onebtn-canvas-right"></canvas>
+              <span class="swipe-dir-hint top">▲</span>
+              <div class="onebtn-middle-row">
+                <span class="swipe-dir-hint">◀</span>
+                <div class="pulse-ring-112" id="onebtn-center-ring-right">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#00E5FF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"></path>
+                    <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"></path>
+                    <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"></path>
+                    <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>
+                  </svg>
+                  <span class="onebtn-ring-title" id="onebtn-main-label-right">TAP / HOLD</span>
+                </div>
+                <span class="swipe-dir-hint">▶</span>
+              </div>
+              <span class="swipe-dir-hint">▼</span>
+            </section>
+          </div>
+
+          <!-- ===============================================================
+               SCREEN 6 — 3-LANE TILT + PAD (#tilt-swipe-arena, tilt-swipe)
+               Left 36% SLIDE ▼ | Center 28% 3-Seg Tilt Bar + RUN/TAP + POWERUP | Right 36% JUMP ▲
+               =============================================================== -->
+          <div
+            class="cockpit-grid grid-36-28-36"
+            id="tilt-swipe-arena"
+            style="display: none"
+          >
+            <!-- Left Thumb Zone (36% width): Full-Height SLIDE ▼ Pad -->
+            <button
+              type="button"
+              class="console-pad slide-pad"
+              id="btn-tilt-slide"
+              aria-label="Slide Down"
+            >
+              <span class="pad-chevron muted">▼</span>
+              <span class="pad-title">SLIDE</span>
+              <span class="pad-sub">DOWN</span>
+            </button>
+
+            <!-- Center Telemetry & Action Zone (28% width): 38px 3-Segment Tilt Bar + RUN/TAP + POWERUP -->
+            <section aria-label="Tilt Telemetry and Action Triggers" class="center-stack">
+              <div
+                class="runner-lane-bar carbon-glass"
+                id="runner-lane-bar"
+                role="group"
+                aria-label="3-Lane Tilt Indicator (Tap to Recenter)"
+                title="Tap to Re-Sync Center Lane"
+              >
+                <div class="runner-lane-seg" id="lane-seg-left" data-lane="-1">LEFT</div>
+                <div class="runner-lane-seg is-active" id="lane-seg-center" data-lane="0">
+                  CENTER
+                </div>
+                <div class="runner-lane-seg" id="lane-seg-right" data-lane="1">RIGHT</div>
+              </div>
+
+              <button
+                type="button"
+                class="console-pad btn-cyber-violet flex-1"
+                id="btn-tilt-start"
+              >
+                <span class="pad-title" id="btn-tilt-start-label">RUN / TAP</span>
+              </button>
+
+              <button
+                type="button"
+                class="console-pad slide-pad flex-1"
+                id="btn-tilt-powerup"
+              >
+                <span class="pad-inline-row">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#00E5FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                  </svg>
+                  <span class="pad-title" id="btn-tilt-powerup-label">POWERUP</span>
+                </span>
+              </button>
+            </section>
+
+            <!-- Right Thumb Zone (36% width): Full-Height JUMP ▲ Pad -->
+            <button
+              type="button"
+              class="console-pad slide-pad"
+              id="btn-tilt-jump"
+              aria-label="Jump Up"
+            >
+              <span class="pad-chevron cyan">▲</span>
+              <span class="pad-title">JUMP</span>
+              <span class="pad-sub">UP</span>
+            </button>
+          </div>
+
+          <!-- ===============================================================
+               SCREEN 8 — SPLIT JUMP & DUCK (#jump-duck-arena, jump-duck)
+               Left 38% HOLD DUCK ▼ | Center 24% START / RETRY | Right 38% TAP / HOLD JUMP ▲
+               =============================================================== -->
+          <div
+            class="cockpit-grid grid-38-24-38"
+            id="jump-duck-arena"
+            style="display: none"
+          >
+            <!-- Left 38%: Full-Height HOLD DUCK ▼ Pad -->
+            <button
+              type="button"
+              class="console-pad carbon-glass jd-pedal-duck"
+              id="btn-jd-duck"
+              aria-label="Hold Duck"
+            >
+              <span class="pad-chevron muted">▼</span>
+              <span class="pad-title">HOLD DUCK ▼</span>
+              <span class="pad-sub">DOWN</span>
+            </button>
+
+            <!-- Center 24%: START / RETRY Button -->
+            <section aria-label="Start or Retry" class="center-stack" id="jump-duck-dock">
+              <button
+                type="button"
+                class="console-pad btn-cyber-violet flex-1"
+                id="btn-jd-start"
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true">
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+                <span class="pad-title" id="btn-jd-start-label">START / RETRY</span>
+              </button>
+              <div class="cockpit-micro-hint" id="jd-menu-hint">
+                LEFT: DUCK • RIGHT: JUMP
+              </div>
+            </section>
+
+            <!-- Right 38%: Full-Height TAP / HOLD JUMP ▲ Pad -->
+            <button
+              type="button"
+              class="console-pad carbon-glass jd-pedal-jump"
+              id="btn-jd-jump"
+              aria-label="Tap or Hold Jump"
+            >
+              <span class="pad-chevron cyan">▲</span>
+              <span class="pad-title">TAP / HOLD JUMP ▲</span>
+              <span class="pad-sub">UP / SPACE</span>
+            </button>
+          </div>
+
+          <!-- ===============================================================
+               SCREEN 10 — 3-FINGER CLAW FPS SHOOTER (#fps-claw-arena, fps-claw)
+               Full-Screen 360° Touch-Look Camera Aim Surface + 6 Customizable HUD Controls
+               =============================================================== -->
+          <div
+            class="fps-claw-stage aim-reticle-bg"
+            id="fps-claw-arena"
+            style="display: none"
+            aria-label="360 Degree Camera Aim Surface"
+          >
+            <!-- Faint Center Crosshair Watermark -->
+            <div aria-hidden="true" class="fps-crosshair-watermark">
+              <div class="crosshair-ring-wrap">
+                <div class="crosshair-line-h"></div>
+                <div class="crosshair-line-v"></div>
+                <div class="crosshair-center-dot"></div>
+              </div>
+            </div>
+
+            <!-- Subtle Top Aim Zone Micro-Label -->
+            <div class="fps-top-caption">
+              <span id="fps-menu-hint">DRAG ANYWHERE TO AIM • GYRO ASSIST</span>
+            </div>
+
+            <!-- HUD Element 1: Left Thumb Floating Virtual Analog Joystick (124px) -->
+            <div
+              class="fps-hud-node"
+              id="fps-hud-joystick"
+              data-hud-id="joystick"
+              style="left: 20px; bottom: 16px"
+            >
+              <div
+                role="application"
+                aria-label="Movement Analog Joystick"
+                class="joystick-well"
+                id="fps-joystick-well"
+              >
+                <span class="joy-cardinal top">W</span>
+                <span class="joy-cardinal bottom">S</span>
+                <span class="joy-cardinal left">A</span>
+                <span class="joy-cardinal right">D</span>
+                <div class="joystick-knob" id="fps-joystick-knob">
+                  <span class="joystick-knob-dot"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- HUD Element 2: Top-Right Index-Finger Jump Button (64px) -->
+            <div
+              class="fps-hud-node"
+              id="fps-hud-jump"
+              data-hud-id="jump"
+              style="right: 106px; top: 12px"
+            >
+              <button
+                type="button"
+                aria-label="Jump (Space)"
+                class="pro-jump-btn"
+                id="btn-fps-jump"
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="17 11 12 6 7 11"></polyline>
+                  <polyline points="17 18 12 13 7 18"></polyline>
+                </svg>
+              </button>
+            </div>
+
+            <!-- HUD Element 3: Top-Right Index-Finger Claw Fire Button (76px) -->
+            <div
+              class="fps-hud-node"
+              id="fps-hud-clawFire"
+              data-hud-id="clawFire"
+              style="right: 16px; top: 12px"
+            >
+              <button
+                type="button"
+                aria-label="Claw Fire (Hold to Shoot)"
+                class="claw-fire-btn"
+                id="btn-fps-claw-fire"
+              >
+                <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="7"></circle>
+                  <circle cx="12" cy="12" r="2"></circle>
+                  <line x1="12" y1="2" x2="12" y2="5"></line>
+                  <line x1="12" y1="19" x2="12" y2="22"></line>
+                  <line x1="2" y1="12" x2="5" y2="12"></line>
+                  <line x1="19" y1="12" x2="22" y2="12"></line>
+                </svg>
+              </button>
+            </div>
+
+            <!-- HUD Element 4: Bottom-Right Reload Button (56px) -->
+            <div
+              class="fps-hud-node"
+              id="fps-hud-reload"
+              data-hud-id="reload"
+              style="right: 172px; bottom: 16px"
+            >
+              <button
+                type="button"
+                aria-label="Reload Weapon (R)"
+                class="pro-tactile-btn"
+                id="btn-fps-reload"
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#00E5FF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- HUD Element 5: Bottom-Right Scope / ADS Button (56px) -->
+            <div
+              class="fps-hud-node"
+              id="fps-hud-scope"
+              data-hud-id="scope"
+              style="right: 100px; bottom: 16px"
+            >
+              <button
+                type="button"
+                aria-label="Scope / Aim Down Sights (Right Click)"
+                class="pro-tactile-btn"
+                id="btn-fps-scope"
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#00E5FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="8"></circle>
+                  <line x1="12" y1="4" x2="12" y2="9"></line>
+                  <line x1="12" y1="15" x2="12" y2="20"></line>
+                  <line x1="4" y1="12" x2="9" y2="12"></line>
+                  <line x1="15" y1="12" x2="20" y2="12"></line>
+                </svg>
+              </button>
+            </div>
+
+            <!-- HUD Element 6: Bottom-Right Secondary Thumb Fire Button (68px) -->
+            <div
+              class="fps-hud-node"
+              id="fps-hud-thumbFire"
+              data-hud-id="thumbFire"
+              style="right: 16px; bottom: 16px"
+            >
+              <button
+                type="button"
+                aria-label="Thumb Fire"
+                class="thumb-fire-btn"
+                id="btn-fps-thumb-fire"
+              >
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="7"></circle>
+                  <circle cx="12" cy="12" r="2"></circle>
+                  <line x1="12" y1="2" x2="12" y2="5"></line>
+                  <line x1="12" y1="19" x2="12" y2="22"></line>
+                  <line x1="2" y1="12" x2="5" y2="12"></line>
+                  <line x1="19" y1="12" x2="22" y2="12"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Hidden Title Holders for Legacy State Sync -->
+          <span class="sr-only" id="arena-game-title">SUBWAY SURFERS</span>
+          <span class="sr-only" id="dpad-game-title">CROSSY ROAD</span>
+          <span class="sr-only" id="onebtn-game-title">STICKMAN HOOK</span>
+          <span class="sr-only" id="jd-game-title">DINO GAME</span>
+          <span class="sr-only" id="gyro-game-title">TUNNEL RUSH</span>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SCREEN 4 & SCREEN 7 — LANDSCAPE STEERING & RACING COCKPITS (#view-gyro)
+           Fitted cleanly inside 844x390 below the shared 44px top hardware bar
            =================================================================== -->
       <section
         class="view-layer"
@@ -357,88 +910,20 @@
         data-steer-mode="gyro"
         aria-label="Landscape Steering Controller"
       >
-        <!-- Non-blocking Portrait Hint Banner when window.innerHeight > window.innerWidth -->
-        <div class="gyro-rotate-banner" id="gyro-rotate-banner">
-          <span>↻ Rotate Phone Horizontally for Landscape Steering Cockpit</span>
-        </div>
-
-        <!-- Row 1: 48px Slim Landscape Header -->
-        <header class="gyro-header">
-          <div class="gyro-header-left">
-            <div class="ping-pill mode-p2p" id="gyro-ping-pill">
-              <span class="ping-dot"></span>
-              <span id="gyro-ping-text">P2P • 4ms</span>
-            </div>
-            <span class="gyro-header-title">
-              <span id="gyro-header-mode-prefix">GYRO WHEEL</span> •
-              <strong id="gyro-game-title">TUNNEL RUSH</strong>
-            </span>
-          </div>
-
-          <div class="gyro-header-right">
-            <button
-              type="button"
-              class="demo-switch-btn"
-              id="demo-gyro-back-btn"
-              style="display: none"
-            >
-              ◀ LOBBY
-            </button>
-            <button
-              type="button"
-              class="gyro-mode-toggle-btn"
-              id="btn-steer-mode-toggle"
-              title="Switch between Gyro Wheel and Left/Right Arrow Pedals"
-            >
-              MODE: GYRO
-            </button>
-            <button
-              type="button"
-              class="hw-icon-btn gyro-hw-icon"
-              id="btn-gyro-settings"
-              aria-label="Steering Settings"
-              title="Steering Settings"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-              </svg>
-            </button>
-            <button type="button" class="hw-icon-btn gyro-hw-icon" id="btn-gyro-pause" aria-label="Pause Game">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="5" width="4" height="14" rx="1"></rect>
-                <rect x="14" y="5" width="4" height="14" rx="1"></rect>
-              </svg>
-            </button>
-            <button type="button" class="hw-icon-btn gyro-hw-icon" id="btn-gyro-mute" aria-label="Toggle Mute">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-              </svg>
-            </button>
-            <button type="button" class="hw-btn-home gyro-home-btn" id="btn-gyro-home">
-              HOME
-            </button>
-          </div>
-        </header>
-
-        <!-- Row 2 (Mode A: steerMode === 'gyro'): 3-Column Horizontal Cockpit (25% START / A | 50% Shaded-Sector Dial | 25% SELECT / B) -->
+        <!-- Mode A (steerMode === 'gyro'): 28% START / A | 44% Shaded-Sector Gyro Dial | 28% SELECT / B -->
         <div class="gyro-cockpit" id="gyro-mode-cockpit">
-          <!-- Left Thumb Pedal (25% width, full height) -->
           <button type="button" class="gyro-pedal gyro-pedal-start" id="btn-gyro-start">
             <span class="gyro-pedal-label" id="gyro-pedal-left-label">START / A</span>
           </button>
 
-          <!-- Center Steering Dial Housing (50% width, full height) -->
           <div class="gyro-dial-housing" id="gyro-dial-housing">
             <div class="gyro-dial-row">
               <span class="gyro-flank-indicator left" id="gyro-ind-left">◀ LEFT</span>
 
-              <!-- Circular Attitude Dial with 0° Horizontal Reference & Dynamic Shaded Activation Sectors -->
               <div
                 class="gyro-dial-circle"
                 id="gyro-dial-circle"
-                title="Hold phone horizontal (0°) for Neutral; bend past trigger angle left or right to steer"
+                title="Hold phone horizontal (0°) for Neutral; tilt past trigger angle left or right to steer"
               >
                 <svg
                   class="gyro-sector-svg"
@@ -447,23 +932,18 @@
                   height="156"
                   aria-hidden="true"
                 >
-                  <!-- Left Dynamic Shaded Activation Wedge (-triggerAngle° to -90°) -->
                   <path
                     id="gyro-sector-left"
                     class="gyro-sector-wedge"
                     d="M 78 78 L 78 152 A 74 74 0 0 1 17.38 120.44 Z"
                   />
-                  <!-- Right Dynamic Shaded Activation Wedge (+triggerAngle° to +90°) -->
                   <path
                     id="gyro-sector-right"
                     class="gyro-sector-wedge"
                     d="M 78 78 L 138.62 120.44 A 74 74 0 0 1 78 152 Z"
                   />
-                  <!-- Vertical 90° Axis Line -->
                   <line x1="78" y1="6" x2="78" y2="150" class="gyro-ref-line-90" />
-                  <!-- Horizontal 0° Neutral Gravity Reference Line -->
                   <line x1="6" y1="78" x2="150" y2="78" class="gyro-ref-line-0" />
-                  <!-- Two Dynamic Diagonal Activation Threshold Lines -->
                   <line
                     id="gyro-ref-line-diag-1"
                     x1="17.38"
@@ -482,15 +962,12 @@
                   />
                 </svg>
 
-                <!-- Rotating Electric Cyan Horizon Bar -->
                 <div class="gyro-horizon-rotor" id="gyro-horizon-rotor">
                   <div class="gyro-horizon-bar"></div>
                 </div>
 
-                <!-- Tabular Degree Readout (-90° to +90°) -->
                 <div class="gyro-degree-readout tabular" id="gyro-degree-readout">+0°</div>
 
-                <!-- One-Tap iOS Motion Sensor Permission Overlay -->
                 <button
                   type="button"
                   class="gyro-ios-perm-btn"
@@ -509,21 +986,23 @@
             </div>
           </div>
 
-          <!-- Right Thumb Pedal (25% width, full height) -->
           <button type="button" class="gyro-pedal gyro-pedal-boost" id="btn-gyro-boost">
             <span class="gyro-pedal-label" id="gyro-pedal-right-label">SELECT / B</span>
           </button>
         </div>
 
-        <!-- Row 2 (Mode B: steerMode === 'arrows'): 3-Column Landscape 2-Arrow Cockpit (28% LEFT | 44% START/SELECT | 28% RIGHT) -->
+        <!-- Mode B (steerMode === 'arrows'): 32% ◀ LEFT | 36% START/SELECT | 32% RIGHT ▶ -->
         <div class="arrows-cockpit" id="arrows-mode-cockpit">
-          <!-- Left Thumb Zone (28% width, full height): Holdable LEFT Arrow Pedal -->
-          <button type="button" class="steer-arrow-pedal" id="btn-steer-left" aria-label="Steer Left">
+          <button
+            type="button"
+            class="steer-arrow-pedal"
+            id="btn-steer-left"
+            aria-label="Steer Left"
+          >
             <span class="steer-arrow-icon">◀</span>
             <span class="steer-arrow-text">LEFT</span>
           </button>
 
-          <!-- Center Action Stack (44% width, full height): Top 50% START / A + Bottom 50% SELECT / B -->
           <div class="steer-center-actions" id="steer-center-actions">
             <button
               type="button"
@@ -544,40 +1023,52 @@
             </div>
           </div>
 
-          <!-- Right Thumb Zone (28% width, full height): Holdable RIGHT Arrow Pedal -->
-          <button type="button" class="steer-arrow-pedal" id="btn-steer-right" aria-label="Steer Right">
+          <button
+            type="button"
+            class="steer-arrow-pedal"
+            id="btn-steer-right"
+            aria-label="Steer Right"
+          >
             <span class="steer-arrow-icon">▶</span>
             <span class="steer-arrow-text">RIGHT</span>
           </button>
         </div>
 
-        <!-- Row 2 (Mode C: controllerType === 'gyro-racer'): 3-Zone Landscape Racing Cockpit (28% Left / 38% Center / 34% Right) -->
+        <!-- Mode C (controllerType === 'gyro-racer'): 28% Left | 36% Center Dial | 36% Right Pedals -->
         <div class="racer-cockpit" id="racer-mode-cockpit">
-          <!-- Left Thumb Zone (28% width, 2-row stack) -->
+          <!-- Left 28%: TAP / REPLAY above CAM [C] & HORN [H] -->
           <div class="racer-left-zone">
-            <!-- Top (52% height): Cyber Violet TAP / REPLAY button -->
             <button type="button" class="racer-replay-btn" id="btn-racer-replay">
               <span class="racer-replay-main">TAP / REPLAY</span>
               <span class="racer-replay-sub">START • GARAGE</span>
             </button>
 
-            <!-- Bottom (48% height, 2-column split): CAM [C] & HORN [H] -->
             <div class="racer-util-row">
-              <button type="button" class="racer-util-btn" id="btn-racer-cam" aria-label="Toggle Camera (C)">
+              <button
+                type="button"
+                class="racer-util-btn"
+                id="btn-racer-cam"
+                aria-label="Toggle Camera (C)"
+              >
                 <span class="racer-util-kicker">VIEW</span>
                 <span class="racer-util-main">CAM [C]</span>
               </button>
-              <button type="button" class="racer-util-btn" id="btn-racer-horn" aria-label="Honk Horn (H)">
+              <button
+                type="button"
+                class="racer-util-btn"
+                id="btn-racer-horn"
+                aria-label="Honk Horn (H)"
+              >
                 <span class="racer-util-kicker">SIGNAL</span>
                 <span class="racer-util-main">HORN [H]</span>
               </button>
             </div>
           </div>
 
-          <!-- Center Telemetry Zone (38% width): Compact 136px Shaded-Sector Steering Dial -->
+          <!-- Center 36%: 156px Shaded-Sector Racing Steering Dial -->
           <div class="gyro-dial-housing racer-center-zone" id="racer-dial-housing">
             <div class="gyro-dial-row racer-dial-row">
-              <span class="gyro-flank-indicator left" id="racer-ind-left">◀ LEFT</span>
+              <span class="gyro-flank-indicator left" id="racer-ind-left">◀ STEER</span>
 
               <div
                 class="gyro-dial-circle racer-dial-circle"
@@ -587,8 +1078,8 @@
                 <svg
                   class="gyro-sector-svg"
                   viewBox="0 0 156 156"
-                  width="136"
-                  height="136"
+                  width="148"
+                  height="148"
                   aria-hidden="true"
                 >
                   <path
@@ -625,7 +1116,12 @@
                   <div class="gyro-horizon-bar racer-horizon-bar"></div>
                 </div>
 
-                <div class="gyro-degree-readout tabular racer-degree-readout" id="racer-degree-readout">+0°</div>
+                <div
+                  class="gyro-degree-readout tabular racer-degree-readout"
+                  id="racer-degree-readout"
+                >
+                  +0°
+                </div>
 
                 <button
                   type="button"
@@ -637,7 +1133,7 @@
                 </button>
               </div>
 
-              <span class="gyro-flank-indicator right" id="racer-ind-right">RIGHT ▶</span>
+              <span class="gyro-flank-indicator right" id="racer-ind-right">STEER ▶</span>
             </div>
 
             <div class="gyro-menu-hint" id="racer-menu-hint">
@@ -645,14 +1141,24 @@
             </div>
           </div>
 
-          <!-- Right Thumb Zone (34% width, side-by-side racing pedals: 42% BRAKE / 58% GAS) -->
+          <!-- Right 36%: Side-by-Side Crimson BRAKE & Tall Cyan GAS Pedals -->
           <div class="racer-right-zone">
-            <button type="button" class="racer-pedal racer-pedal-brake" id="btn-racer-brake" aria-label="Hold Brake">
-              <span class="racer-pedal-kicker">HOLD • S</span>
+            <button
+              type="button"
+              class="racer-pedal racer-pedal-brake"
+              id="btn-racer-brake"
+              aria-label="Hold Brake"
+            >
+              <span class="racer-pedal-kicker">HOLD • ↓</span>
               <span class="racer-pedal-label">BRAKE</span>
             </button>
-            <button type="button" class="racer-pedal racer-pedal-gas" id="btn-racer-gas" aria-label="Hold Gas">
-              <span class="racer-pedal-kicker">HOLD • W</span>
+            <button
+              type="button"
+              class="racer-pedal racer-pedal-gas"
+              id="btn-racer-gas"
+              aria-label="Hold Gas"
+            >
+              <span class="racer-pedal-kicker">HOLD • ↑</span>
               <span class="racer-pedal-label">GAS</span>
             </button>
           </div>
@@ -693,6 +1199,288 @@
       </section>
 
       <!-- ===================================================================
+           SCREEN 9 — LAPTOP TRACKPAD TAB (#view-trackpad)
+           Left/Center 74% Multi-Touch Trackpad Surface | Right 26% 3-Button Action Rail
+           =================================================================== -->
+      <section
+        class="view-layer"
+        id="view-trackpad"
+        aria-label="Laptop Trackpad Controller"
+      >
+        <div class="cockpit-grid grid-74-26 trackpad-stage">
+          <!-- Left/Center Touchpad Surface (74% width) -->
+          <section
+            aria-label="Multi-Touch Trackpad Surface"
+            class="trackpad-surface"
+            id="trackpad-surface"
+          >
+            <div class="trackpad-top-spacer"></div>
+
+            <!-- Center Virtual Cursor Ring Graphic -->
+            <div class="trackpad-center-reticle" aria-hidden="true">
+              <div class="trackpad-cursor-ring" id="trackpad-cursor-ring">
+                <div class="trackpad-cursor-dot"></div>
+              </div>
+            </div>
+
+            <!-- Bottom Row inside Pad: Inline SPEED Slider Pill (left) + Gesture Micro-Caption (center) -->
+            <div class="trackpad-bottom-bar" id="trackpad-bottom-bar">
+              <label class="trackpad-speed-pill carbon-glass" for="trackpad-speed-slider">
+                <span class="trackpad-speed-label tabular">
+                  SPEED: <strong id="trackpad-speed-val">1.5x</strong>
+                </span>
+                <input
+                  type="range"
+                  class="trackpad-speed-range"
+                  id="trackpad-speed-slider"
+                  min="0.5"
+                  max="2.5"
+                  step="0.1"
+                  value="1.5"
+                />
+              </label>
+
+              <span class="trackpad-gesture-caption">
+                1-FINGER MOVE • TAP TO CLICK • 2-FINGER SCROLL
+              </span>
+            </div>
+          </section>
+
+          <!-- Right Action Rail (26% width): Vertical 3-Button Stack (42% / 32% / 26%) -->
+          <section aria-label="Trackpad Action Rail" class="trackpad-action-rail">
+            <!-- Top (42% height): Solid Cyber Violet LEFT CLICK -->
+            <button
+              type="button"
+              class="console-pad btn-cyber-violet trackpad-btn-click"
+              id="btn-trackpad-left-click"
+            >
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 2v3"></path>
+                <path d="M12 19v3"></path>
+                <path d="M2 12h3"></path>
+                <path d="M19 12h3"></path>
+              </svg>
+              <span class="pad-title">LEFT CLICK</span>
+            </button>
+
+            <!-- Middle (32% height): Carbon Glass Latch Toggle HOLD / DRAG -->
+            <button
+              type="button"
+              aria-pressed="false"
+              class="console-pad btn-cyan-outline trackpad-btn-hold"
+              id="btn-trackpad-hold-drag"
+            >
+              <span class="hold-drag-dot" id="hold-drag-dot"></span>
+              <span class="pad-title-sm" id="hold-drag-label">HOLD / DRAG</span>
+            </button>
+
+            <!-- Bottom (26% height): Recessed Carbon Glass ESC / BACK -->
+            <button
+              type="button"
+              class="console-pad esc-utility-btn trackpad-btn-esc"
+              id="btn-trackpad-esc"
+            >
+              <span class="pad-title-sm">ESC / BACK</span>
+            </button>
+          </section>
+        </div>
+      </section>
+
+      <!-- ===================================================================
+           SCREEN 11 — FREE FIRE-STYLE CUSTOM HUD LAYOUT EDITOR (#view-hud-editor)
+           Interactive Blueprint Canvas with Drag, Size (70-150%), Opacity (30-100%), Reset & Save
+           =================================================================== -->
+      <section
+        class="view-layer"
+        id="view-hud-editor"
+        aria-label="Custom HUD Layout Editor"
+      >
+        <div class="hud-editor-canvas blueprint-grid" id="hud-editor-canvas">
+          <!-- Subtle Center Blueprint Axis -->
+          <div aria-hidden="true" class="blueprint-axis-v"></div>
+          <div aria-hidden="true" class="blueprint-axis-h"></div>
+
+          <!-- Floating Top-Center Glass Editor Toolbar -->
+          <div
+            role="toolbar"
+            aria-label="HUD Element Controls"
+            class="hud-editor-toolbar carbon-glass"
+            id="hud-editor-toolbar"
+          >
+            <div class="hud-toolbar-group">
+              <span class="hud-toolbar-label">SIZE</span>
+              <input
+                type="range"
+                class="hud-toolbar-range"
+                id="hud-slider-size"
+                min="70"
+                max="150"
+                step="5"
+                value="100"
+              />
+              <span class="hud-toolbar-val tabular" id="hud-val-size">100%</span>
+            </div>
+
+            <span aria-hidden="true" class="hud-toolbar-divider"></span>
+
+            <div class="hud-toolbar-group">
+              <span class="hud-toolbar-label">OPACITY</span>
+              <input
+                type="range"
+                class="hud-toolbar-range"
+                id="hud-slider-opacity"
+                min="30"
+                max="100"
+                step="5"
+                value="85"
+              />
+              <span class="hud-toolbar-val tabular" id="hud-val-opacity">85%</span>
+            </div>
+
+            <span aria-hidden="true" class="hud-toolbar-divider"></span>
+
+            <div class="hud-toolbar-actions">
+              <button type="button" class="hud-btn-reset" id="btn-hud-reset">
+                RESET
+              </button>
+              <button type="button" class="hud-btn-save" id="btn-hud-save">
+                SAVE HUD
+              </button>
+            </div>
+          </div>
+
+          <!-- Draggable Box 1: JOYSTICK -->
+          <div
+            class="hud-editor-item hud-box-idle"
+            data-hud-item="joystick"
+            data-hud-title="JOYSTICK"
+          >
+            <span class="hud-handle tl"></span>
+            <span class="hud-handle tr"></span>
+            <span class="hud-handle bl"></span>
+            <span class="hud-handle br"></span>
+            <span class="hud-item-tag">JOYSTICK • 100%</span>
+            <div class="joystick-well hud-preview-well">
+              <span class="joy-cardinal top">W</span>
+              <span class="joy-cardinal bottom">S</span>
+              <span class="joy-cardinal left">A</span>
+              <span class="joy-cardinal right">D</span>
+              <div class="joystick-knob">
+                <span class="joystick-knob-dot"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Draggable Box 2: JUMP -->
+          <div
+            class="hud-editor-item hud-box-idle"
+            data-hud-item="jump"
+            data-hud-title="JUMP"
+          >
+            <span class="hud-handle tl"></span>
+            <span class="hud-handle tr"></span>
+            <span class="hud-handle bl"></span>
+            <span class="hud-handle br"></span>
+            <span class="hud-item-tag">JUMP • 100%</span>
+            <div class="pro-jump-btn">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="17 11 12 6 7 11"></polyline>
+                <polyline points="17 18 12 13 7 18"></polyline>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Draggable Box 3: CLAW FIRE -->
+          <div
+            class="hud-editor-item hud-box-active"
+            data-hud-item="clawFire"
+            data-hud-title="CLAW FIRE"
+          >
+            <span class="hud-handle tl"></span>
+            <span class="hud-handle tr"></span>
+            <span class="hud-handle bl"></span>
+            <span class="hud-handle br"></span>
+            <span class="hud-item-tag">CLAW FIRE • 100%</span>
+            <div class="claw-fire-btn">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7"></circle>
+                <circle cx="12" cy="12" r="2"></circle>
+                <line x1="12" y1="2" x2="12" y2="5"></line>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="5" y2="12"></line>
+                <line x1="19" y1="12" x2="22" y2="12"></line>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Draggable Box 4: RELOAD -->
+          <div
+            class="hud-editor-item hud-box-idle"
+            data-hud-item="reload"
+            data-hud-title="RELOAD"
+          >
+            <span class="hud-handle tl"></span>
+            <span class="hud-handle tr"></span>
+            <span class="hud-handle bl"></span>
+            <span class="hud-handle br"></span>
+            <span class="hud-item-tag">RELOAD • 100%</span>
+            <div class="pro-tactile-btn">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#00E5FF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Draggable Box 5: SCOPE -->
+          <div
+            class="hud-editor-item hud-box-idle"
+            data-hud-item="scope"
+            data-hud-title="SCOPE"
+          >
+            <span class="hud-handle tl"></span>
+            <span class="hud-handle tr"></span>
+            <span class="hud-handle bl"></span>
+            <span class="hud-handle br"></span>
+            <span class="hud-item-tag">SCOPE • 100%</span>
+            <div class="pro-tactile-btn">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#00E5FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="8"></circle>
+                <line x1="12" y1="4" x2="12" y2="9"></line>
+                <line x1="12" y1="15" x2="12" y2="20"></line>
+                <line x1="4" y1="12" x2="9" y2="12"></line>
+                <line x1="15" y1="12" x2="20" y2="12"></line>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Draggable Box 6: THUMB FIRE -->
+          <div
+            class="hud-editor-item hud-box-idle"
+            data-hud-item="thumbFire"
+            data-hud-title="THUMB FIRE"
+          >
+            <span class="hud-handle tl"></span>
+            <span class="hud-handle tr"></span>
+            <span class="hud-handle bl"></span>
+            <span class="hud-handle br"></span>
+            <span class="hud-item-tag">THUMB FIRE • 100%</span>
+            <div class="thumb-fire-btn">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="7"></circle>
+                <circle cx="12" cy="12" r="2"></circle>
+                <line x1="12" y1="2" x2="12" y2="5"></line>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="5" y2="12"></line>
+                <line x1="19" y1="12" x2="22" y2="12"></line>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================
            CONTEXT-AWARE CONTROLLER SETTINGS GEAR MODAL (#ctrl-settings-modal)
            =================================================================== -->
       <aside
@@ -718,7 +1506,9 @@
               <div class="settings-row settings-row-col">
                 <div class="settings-label-line">
                   <span class="settings-label">Swipe Sensitivity</span>
-                  <span class="settings-value tabular" id="val-swipe-threshold">28px • Balanced</span>
+                  <span class="settings-value tabular" id="val-swipe-threshold">
+                    28px • Balanced
+                  </span>
                 </div>
                 <input
                   type="range"
@@ -739,7 +1529,7 @@
               <div class="settings-row">
                 <div class="settings-label-wrap">
                   <span class="settings-label">Double-Tap Action (Space)</span>
-                  <span class="settings-sub">Double-tap arena for Hoverboard / Powerup</span>
+                  <span class="settings-sub">Double-tap either pad for Hoverboard / Powerup</span>
                 </div>
                 <button
                   type="button"
@@ -771,19 +1561,16 @@
             <div class="settings-group" id="settings-group-steer" style="display: none">
               <div class="settings-row settings-row-col" id="settings-row-steer-mode">
                 <span class="settings-label">Steering Mode</span>
-                <div class="settings-segmented" id="set-steer-mode" role="group" aria-label="Steering Mode">
-                  <button
-                    type="button"
-                    class="seg-btn is-active"
-                    data-steer-mode="gyro"
-                  >
+                <div
+                  class="settings-segmented"
+                  id="set-steer-mode"
+                  role="group"
+                  aria-label="Steering Mode"
+                >
+                  <button type="button" class="seg-btn is-active" data-steer-mode="gyro">
                     GYRO WHEEL
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    data-steer-mode="arrows"
-                  >
+                  <button type="button" class="seg-btn" data-steer-mode="arrows">
                     2-ARROW MODE
                   </button>
                 </div>
@@ -816,7 +1603,9 @@
               <div class="settings-row">
                 <div class="settings-label-wrap">
                   <span class="settings-label">Tilt Lane Steering</span>
-                  <span class="settings-sub">Tilt phone in portrait to step Left / Center / Right</span>
+                  <span class="settings-sub">
+                    Tilt phone horizontally in landscape to step Left / Center / Right
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -871,7 +1660,7 @@
               </div>
 
               <button type="button" class="btn-settings-action" id="btn-runner-resync-lane">
-                RE-SYNC CENTER LANE
+                RE-SYNC CENTER
               </button>
             </div>
 
@@ -879,19 +1668,16 @@
             <div class="settings-group" id="settings-group-dpad" style="display: none">
               <div class="settings-row settings-row-col">
                 <span class="settings-label">Input Mode</span>
-                <div class="settings-segmented" id="set-dpad-hold" role="group" aria-label="D-Pad Input Mode">
-                  <button
-                    type="button"
-                    class="seg-btn is-active"
-                    data-hold-mode="false"
-                  >
+                <div
+                  class="settings-segmented"
+                  id="set-dpad-hold"
+                  role="group"
+                  aria-label="D-Pad Input Mode"
+                >
+                  <button type="button" class="seg-btn is-active" data-hold-mode="false">
                     TAP PULSE
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    data-hold-mode="true"
-                  >
+                  <button type="button" class="seg-btn" data-hold-mode="true">
                     HOLD KEY
                   </button>
                 </div>
@@ -899,26 +1685,19 @@
 
               <div class="settings-row settings-row-col">
                 <span class="settings-label">D-Pad Size</span>
-                <div class="settings-segmented" id="set-dpad-size" role="group" aria-label="D-Pad Size">
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    data-dpad-scale="0.9"
-                  >
+                <div
+                  class="settings-segmented"
+                  id="set-dpad-size"
+                  role="group"
+                  aria-label="D-Pad Size"
+                >
+                  <button type="button" class="seg-btn" data-dpad-scale="0.9">
                     COMPACT
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn is-active"
-                    data-dpad-scale="1"
-                  >
+                  <button type="button" class="seg-btn is-active" data-dpad-scale="1">
                     STANDARD
                   </button>
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    data-dpad-scale="1.15"
-                  >
+                  <button type="button" class="seg-btn" data-dpad-scale="1.15">
                     LARGE
                   </button>
                 </div>
@@ -948,11 +1727,74 @@
               </div>
             </div>
 
+            <!-- 6. fps-claw Profile Settings (#settings-group-fps) -->
+            <div class="settings-group" id="settings-group-fps" style="display: none">
+              <div class="settings-row">
+                <div class="settings-label-wrap">
+                  <span class="settings-label">Gyroscope Aim Assist</span>
+                  <span class="settings-sub">Fine-tune 3D camera crosshair by tilting phone</span>
+                </div>
+                <button
+                  type="button"
+                  class="settings-toggle-pill is-on"
+                  id="set-fps-gyro-enabled"
+                  aria-pressed="true"
+                >
+                  ON
+                </button>
+              </div>
+
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Touch-Look Aim Sensitivity</span>
+                  <span class="settings-value tabular" id="val-fps-touch-sens">1.4x</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-fps-touch-sens"
+                  min="0.5"
+                  max="3.0"
+                  step="0.1"
+                  value="1.4"
+                />
+              </div>
+
+              <div class="settings-row settings-row-col">
+                <div class="settings-label-line">
+                  <span class="settings-label">Gyro Aim Sensitivity</span>
+                  <span class="settings-value tabular" id="val-fps-gyro-sens">0.45x</span>
+                </div>
+                <input
+                  type="range"
+                  class="settings-range"
+                  id="set-fps-gyro-sens"
+                  min="0.15"
+                  max="1.20"
+                  step="0.05"
+                  value="0.45"
+                />
+              </div>
+
+              <button
+                type="button"
+                class="btn-settings-action"
+                id="btn-settings-open-hud-editor"
+              >
+                OPEN CUSTOM HUD EDITOR
+              </button>
+            </div>
+
             <!-- Shared Universal Footer (Visible on all profiles) -->
             <div class="settings-universal-footer">
               <div class="settings-row settings-row-col">
                 <span class="settings-label">Haptic Vibration</span>
-                <div class="settings-segmented" id="set-haptic-level" role="group" aria-label="Haptic Vibration">
+                <div
+                  class="settings-segmented"
+                  id="set-haptic-level"
+                  role="group"
+                  aria-label="Haptic Vibration"
+                >
                   <button type="button" class="seg-btn" data-haptic-ms="0">
                     OFF
                   </button>
@@ -978,7 +1820,7 @@
            =================================================================== -->
       <aside class="pairing-backdrop" id="pairing-backdrop" aria-label="Pair with TV">
         <div class="pairing-card">
-          <div class="pairing-brand">POKI TO PRO • CONTROLLER</div>
+          <div class="pairing-brand">POKI TO PRO • HANDHELD CONSOLE</div>
           <h2 class="pairing-title">Pair with TV</h2>
           <p class="pairing-desc">
             Scan the QR code on your PC's Poki.com Smart TV screen, or enter the 4-letter Room Code
@@ -1000,15 +1842,14 @@
 
           <div class="pairing-error" id="pairing-error"></div>
 
-          <button type="button" class="btn-connect-cyan" id="btn-connect-room">
-            CONNECT
-          </button>
-
-          <div class="pairing-divider">OR TEST WITHOUT PC</div>
-
-          <button type="button" class="btn-demo-mode" id="btn-demo-mode">
-            Demo Preview Mode (Lobby, Swipe, D-Pad &amp; Gyro)
-          </button>
+          <div class="pairing-actions-row">
+            <button type="button" class="btn-connect-cyan" id="btn-connect-room">
+              CONNECT
+            </button>
+            <button type="button" class="btn-demo-mode" id="btn-demo-mode">
+              Demo Preview Mode (All 9 Controllers &amp; Trackpad)
+            </button>
+          </div>
 
           <button
             type="button"
