@@ -36,15 +36,11 @@ function postFastGameInput(targetTabId, messageObj) {
   if (targetTabId === null) return;
 
   let deliveredToAnyPort = false;
-  let deliveredToSubframePort = false;
   for (const port of activeFramePorts) {
     if (port._tabId === targetTabId) {
       try {
         port.postMessage(messageObj);
         deliveredToAnyPort = true;
-        if (typeof port._frameId === 'number' && port._frameId > 0) {
-          deliveredToSubframePort = true;
-        }
       } catch (_e) {
         activeFramePorts.delete(port);
       }
@@ -60,7 +56,8 @@ function postFastGameInput(targetTabId, messageObj) {
     }
   }
 
-  if (!deliveredToAnyPort || !deliveredToSubframePort) {
+  // Only fall back to chrome.tabs.sendMessage when no fast-lane port is connected yet
+  if (!deliveredToAnyPort) {
     chrome.tabs.sendMessage(targetTabId, messageObj).catch(() => {});
   }
 }
@@ -89,13 +86,21 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 
   if (port.name === 'poki-frame-fast') {
-    const tabId = port.sender && port.sender.tab ? port.sender.tab.id : null;
+    const senderTab = port.sender && port.sender.tab ? port.sender.tab : null;
+    const tabId = senderTab ? senderTab.id : null;
+    const tabUrl = senderTab ? senderTab.url : '';
+    if (tabId === null || (!isPokiUrl(tabUrl) && tabId !== lockedTabId)) {
+      try {
+        port.disconnect();
+      } catch (_e) {}
+      return;
+    }
     const frameId =
       port.sender && typeof port.sender.frameId === 'number' ? port.sender.frameId : 0;
     port._tabId = tabId;
     port._frameId = frameId;
     activeFramePorts.add(port);
-    if (tabId !== null && (lockedTabId === null || tabId === lockedTabId)) {
+    if (lockedTabId === null || tabId === lockedTabId) {
       lockedFramePort = port;
     }
     port.onDisconnect.addListener(() => {
@@ -209,7 +214,10 @@ chrome.runtime.onStartup.addListener(() => {
   initConsoleState();
 });
 
-const initReadyPromise = initConsoleState();
+let isInitReady = false;
+const initReadyPromise = initConsoleState().finally(() => {
+  isInitReady = true;
+});
 
 // ----------------------------------------------------------------------------
 // 2. Background Live games.json Sync & Game URL Slug Resolver
@@ -261,6 +269,25 @@ function resolveGameForUrl(urlStr, fallbackGame = null) {
         String(g.url || '').toLowerCase().includes(`/g/${slug}`)
     );
     if (found) return found;
+
+    // Synthesize a clean default dpad game config for unknown /g/<slug> URLs
+    // so navigating away from an old game never inherits a stale controller profile
+    return {
+      id: slug,
+      slug,
+      title: slug.replace(/-/g, ' ').toUpperCase(),
+      url: urlStr,
+      controllerType: 'dpad',
+      holdMode: true,
+      startTap: { x: 0.5, y: 0.75 },
+      keys: {
+        up: 'ArrowUp',
+        down: 'ArrowDown',
+        left: 'ArrowLeft',
+        right: 'ArrowRight',
+        action: 'Space'
+      }
+    };
   } catch (_e) {}
   return fallbackGame;
 }
@@ -361,6 +388,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   await initReadyPromise;
 
   if (!tab || !isPokiUrl(tab.url)) {
+    const wasConsoleModeEnabled = consoleModeEnabled;
     consoleModeEnabled = true;
     await chrome.storage.local.set({ consoleModeEnabled: true });
     updateToolbarBadge();
@@ -373,6 +401,9 @@ chrome.action.onClicked.addListener(async (tab) => {
           await chrome.tabs.update(existingLocked.id, { active: true });
           if (existingLocked.windowId) {
             await chrome.windows.update(existingLocked.windowId, { focused: true });
+          }
+          if (!wasConsoleModeEnabled) {
+            chrome.tabs.reload(existingLocked.id);
           }
           return;
         }
@@ -391,6 +422,9 @@ chrome.action.onClicked.addListener(async (tab) => {
       await chrome.tabs.update(pokiTabs[0].id, { active: true });
       if (pokiTabs[0].windowId) {
         await chrome.windows.update(pokiTabs[0].windowId, { focused: true });
+      }
+      if (!wasConsoleModeEnabled) {
+        chrome.tabs.reload(pokiTabs[0].id);
       }
       return;
     }
@@ -812,11 +846,11 @@ function isDuplicateDualPathInput(packet, nowTs) {
   if (sb === null) return false;
   const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}|${packet.dx ?? ''}|${packet.dy ?? ''}`;
   const prevTs = recentInputSeqTimestamps.get(keySig);
-  if (typeof prevTs === 'number' && nowTs - prevTs < 450) {
+  if (typeof prevTs === 'number' && nowTs - prevTs < 15000) {
     return true;
   }
   recentInputSeqTimestamps.set(keySig, nowTs);
-  if (recentInputSeqTimestamps.size > 128) {
+  if (recentInputSeqTimestamps.size > 512) {
     const firstKey = recentInputSeqTimestamps.keys().next().value;
     if (firstKey !== undefined) {
       recentInputSeqTimestamps.delete(firstKey);
@@ -825,7 +859,54 @@ function isDuplicateDualPathInput(packet, nowTs) {
   return false;
 }
 
-async function handleControllerInputPacket(packet) {
+function dispatchInGameFastLaneSync(packet) {
+  const nowInGameTs = Date.now();
+  if (isDuplicateDualPathInput(packet, nowInGameTs)) {
+    return;
+  }
+  const canonicalSeq = ++bgSeqCounter;
+  const enrichedPacket = {
+    ...packet,
+    seq: canonicalSeq,
+    ts: nowInGameTs,
+    pcRecvTs: nowInGameTs,
+    startTap:
+      packet.startTap ||
+      hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }
+  };
+  postFastGameInput(lockedTabId, {
+    type: 'INJECT_GAME_INPUT',
+    packet: enrichedPacket
+  });
+}
+
+function handleControllerInputPacket(packet) {
+  if (!packet) return;
+
+  const isFastInGameType =
+    packet.type === 'key' ||
+    packet.type === 'keyDown' ||
+    packet.type === 'keyUp' ||
+    packet.type === 'releaseAll' ||
+    packet.type === 'startTap' ||
+    packet.type === 'mouseDelta' ||
+    packet.type === 'mouseAction';
+
+  // Synchronous 0-microtask fast path when initialized and lockedTabId is ready
+  if (isInitReady && lockedTabId !== null && isFastInGameType) {
+    if (!consoleModeEnabled) return;
+    if (!hostSessionState.controllerConnected || disconnectGraceTimer !== null) {
+      hostSessionState.controllerConnected = true;
+      clearDisconnectGraceTimer(true);
+    }
+    dispatchInGameFastLaneSync(packet);
+    return;
+  }
+
+  handleControllerInputPacketAsync(packet, isFastInGameType);
+}
+
+async function handleControllerInputPacketAsync(packet, isFastInGameType) {
   await initReadyPromise;
   if (!consoleModeEnabled) return;
 
@@ -846,6 +927,11 @@ async function handleControllerInputPacket(packet) {
     } else {
       return;
     }
+  }
+
+  if (isFastInGameType) {
+    dispatchInGameFastLaneSync(packet);
+    return;
   }
 
   // 1. Hardware Utility Bar Commands (PAUSE, MUTE, HOME)
@@ -936,36 +1022,5 @@ async function handleControllerInputPacket(packet) {
           .catch(() => {});
       }
     }
-    return;
-  }
-
-  // 3. In-Game & Trackpad Fast-Lane Packets (key, keyDown, keyUp, releaseAll, startTap, mouseDelta, mouseAction)
-  if (
-    packet.type === 'key' ||
-    packet.type === 'keyDown' ||
-    packet.type === 'keyUp' ||
-    packet.type === 'releaseAll' ||
-    packet.type === 'startTap' ||
-    packet.type === 'mouseDelta' ||
-    packet.type === 'mouseAction'
-  ) {
-    const nowInGameTs = Date.now();
-    if (isDuplicateDualPathInput(packet, nowInGameTs)) {
-      return;
-    }
-    const canonicalSeq = ++bgSeqCounter;
-    const enrichedPacket = {
-      ...packet,
-      seq: canonicalSeq,
-      ts: nowInGameTs,
-      pcRecvTs: nowInGameTs,
-      startTap:
-        packet.startTap ||
-        hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }
-    };
-    postFastGameInput(lockedTabId, {
-      type: 'INJECT_GAME_INPUT',
-      packet: enrichedPacket
-    });
   }
 }

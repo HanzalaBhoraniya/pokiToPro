@@ -495,7 +495,7 @@
     if (sessionTelemetry.controllerConnected) {
       dockEl.classList.add('is-paired');
       if (kickerEl) kickerEl.textContent = 'CONTROLLER PAIRED';
-      const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '4ms';
+      const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '--ms';
       if (sessionTelemetry.transportMode === 'p2p') {
         statusWrapEl.classList.add('status-p2p');
         statusTextEl.textContent = `P2P • ${ms}`;
@@ -675,7 +675,7 @@
     pill.id = 'poki-pro-stage-pill';
     pill.innerHTML = `
       <span class="p2p-status-dot" style="background:#10B981;box-shadow:0 0 8px #10B981"></span>
-      <span id="poki-pro-stage-text">P2P • 4ms</span>
+      <span id="poki-pro-stage-text">P2P • --ms</span>
     `;
     document.body.appendChild(pill);
     updateStagePill();
@@ -686,7 +686,7 @@
     const txt = document.getElementById('poki-pro-stage-text');
     if (!pill || !txt) return;
 
-    const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '4ms';
+    const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '--ms';
     if (sessionTelemetry.transportMode === 'relay') {
       pill.style.borderColor = 'rgba(245, 158, 11, 0.45)';
       pill.style.color = '#F59E0B';
@@ -765,22 +765,6 @@
 
     if (msg.type === 'TV_LOBBY_NAV') {
       handleLobbyNavigation(msg.action);
-    }
-
-    // Forward game inputs to child iframes via postMessage as a belt-and-suspenders
-    // backup alongside chrome.tabs.sendMessage all_frames delivery
-    if (msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
-      const frames = document.querySelectorAll('iframe');
-      frames.forEach((f) => {
-        try {
-          if (f.contentWindow) {
-            f.contentWindow.postMessage(
-              { source: 'POKI_TO_PRO_HOST', type: 'INJECT_GAME_INPUT', packet: msg.packet },
-              '*'
-            );
-          }
-        } catch (_e) {}
-      });
     }
   });
 

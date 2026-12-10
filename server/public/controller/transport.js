@@ -15,11 +15,11 @@
     bundlePolicy: 'max-bundle'
   };
   const P2P_FALLBACK_TIMEOUT_MS = 2500;
-  const PING_INTERVAL_LOBBY_MS = 1500;
-  const PING_INTERVAL_PLAYING_MS = 100;
-  const RELAY_MIN_PING_INTERVAL_MS = 1500;
+  const PING_INTERVAL_LOBBY_MS = 250;
+  const PING_INTERVAL_PLAYING_MS = 45;
+  const RELAY_MIN_PING_INTERVAL_MS = 1000;
   const MAX_BUFFERED_AMOUNT_BYTES = 16384;
-  const RTT_WINDOW_SIZE = 7;
+  const RTT_WINDOW_SIZE = 5;
 
   // Binary Wire Protocol Opcodes
   const OP_PING = 0x01;
@@ -178,14 +178,11 @@
       this.rttSamples = [];
       this.seqCounter = 0;
 
-      // Pre-allocated binary ping ring buffer & scratch frames (zero GC pressure)
+      // Binary ping ring buffer (zero GC pressure; fresh 2-byte frames per send to avoid Bug #13)
       this.pingSeqByte = 0;
       this.pingTimestamps = new Float64Array(256);
-      this.pingFrame = new Uint8Array(2);
-      this.pingFrame[0] = OP_PING;
-      this.pongFrame = new Uint8Array(2);
-      this.pongFrame[0] = OP_PONG;
       this.lastRelayPingTs = 0;
+      this.lastP2PPongTs = 0;
 
       this.state = {
         mode: 'lobby', // 'lobby' | 'playing'
@@ -207,6 +204,16 @@
       this._initSocket();
       this._bindForegroundLifecycle();
       this._startPingLoop(PING_INTERVAL_LOBBY_MS);
+    }
+
+    // Bug #1 fix: safe no-op init() in case caller invokes transport.init()
+    init() {
+      return this;
+    }
+
+    // Bug #2 fix: alias connectToRoom() to joinRoom()
+    connectToRoom(rawCode, callback) {
+      return this.joinRoom(rawCode, callback);
     }
 
     /**
@@ -246,17 +253,18 @@
     }
 
     /**
-     * Rolling Median (P50) over the last 7 RTT samples so single-frame browser
-     * WebGL shader or GC pauses never cause erratic HUD spikes.
+     * Fast 5-sample one-way latency estimator (P25/P50 low-jitter filter)
+     * so single-frame browser WebGL or GC pauses never cause erratic HUD spikes.
      */
-    _recordRttSample(sampleMs) {
-      const clamped = Math.max(1, Math.round(sampleMs));
-      this.rttSamples.push(clamped);
+    _recordRttSample(rawRttMs) {
+      // Convert round-trip time to one-way controller-to-screen input latency (minimum 1ms)
+      const oneWayMs = Math.max(1, Math.round(rawRttMs * 0.5));
+      this.rttSamples.push(oneWayMs);
       if (this.rttSamples.length > RTT_WINDOW_SIZE) {
         this.rttSamples.shift();
       }
       const sorted = this.rttSamples.slice().sort((a, b) => a - b);
-      this.rttMs = sorted[Math.floor(sorted.length / 2)];
+      this.rttMs = sorted[Math.floor(sorted.length / 3)];
       return this.rttMs;
     }
 
@@ -337,9 +345,9 @@
         if (this.dataChannel && this.dataChannel.readyState === 'open') {
           return;
         }
-        this._cleanupPeerConnection();
+        this._cleanupPeerConnection(true);
         if (this.isPaired && !this.isDemoMode) {
-          this._setTransportMode('relay', this.rttMs);
+          this._setTransportMode('relay');
         }
       });
 
@@ -353,10 +361,9 @@
 
       this.socket.on('relay:pong', (payload = {}) => {
         if (payload && typeof payload.t0 === 'number') {
-          const sample = Math.max(1, Math.round(performance.now() - payload.t0));
-          const median = this._recordRttSample(sample);
+          const sample = Math.max(1, performance.now() - payload.t0);
           if (this.transportMode !== 'p2p') {
-            this._setTransportMode('relay', median);
+            this._setTransportMode('relay', this._recordRttSample(sample));
           } else {
             this._emitTelemetry();
           }
@@ -418,27 +425,28 @@
         'controller:join-room',
         { roomCode: code, hasOpenP2P },
         (res = {}) => {
-        if (res && res.ok === false) {
-          this.isPaired = false;
-          this.onPairingStatus({
-            paired: false,
-            needsRoomInput: true,
-            roomCode: code,
-            error: res.error || 'Room not found.'
-          });
+          if (res && res.ok === false) {
+            this.isPaired = false;
+            this.onPairingStatus({
+              paired: false,
+              needsRoomInput: true,
+              roomCode: code,
+              error: res.error || 'Room not found.'
+            });
+          }
+          if (typeof callback === 'function') callback(res);
         }
-        if (typeof callback === 'function') callback(res);
-      });
+      );
     }
 
     enableDemoMode(initialMode = 'lobby') {
-      this._cleanupPeerConnection();
+      this._cleanupPeerConnection(true);
       this.isDemoMode = true;
       this.isPaired = true;
       this.roomCode = 'DEMO';
-      this.rttSamples = [3];
-      this.rttMs = 3;
-      this._setTransportMode('p2p', 3);
+      this.rttSamples = [2];
+      this.rttMs = 2;
+      this._setTransportMode('p2p', 2);
 
       this.onPairingStatus({
         paired: true,
@@ -464,28 +472,30 @@
         clearTimeout(this.fallbackTimer);
       }
       if (this.dataChannel && this.dataChannel.readyState === 'open') {
-        this._setTransportMode('p2p', this.rttMs ?? 3);
+        this._setTransportMode('p2p', this.rttMs);
         return;
       }
       this.fallbackTimer = setTimeout(() => {
         if (this.dataChannel && this.dataChannel.readyState === 'open') {
-          this._setTransportMode('p2p', this.rttMs ?? 3);
+          this._setTransportMode('p2p', this.rttMs);
         } else {
-          this._setTransportMode('relay', this.rttMs ?? 24);
+          this._setTransportMode('relay');
+          this._sendPing();
         }
       }, P2P_FALLBACK_TIMEOUT_MS);
     }
 
     async _handleWebRTCOffer(payload) {
       try {
-        this._cleanupPeerConnection();
+        // Bug #15 & #16 fix: clean up old peer connection without wiping early ICE candidates
+        this._cleanupPeerConnection(false);
         this._armFallbackTimer();
 
         const pc = new RTCPeerConnection(STUN_CONFIG);
         this.pc = pc;
-        this.pendingIceCandidates = [];
 
         pc.onicecandidate = (event) => {
+          if (this.pc !== pc) return;
           if (
             event.candidate &&
             !isLinkLocalCandidate(event.candidate) &&
@@ -500,41 +510,47 @@
         };
 
         pc.onconnectionstatechange = () => {
-          if (!this.pc) return;
-          const st = this.pc.connectionState;
+          if (this.pc !== pc) return;
+          const st = pc.connectionState;
           if (st === 'failed' || st === 'disconnected' || st === 'closed') {
-            this._setTransportMode('relay', this.rttMs);
+            this._setTransportMode('relay');
           }
         };
 
         pc.ondatachannel = (event) => {
+          if (this.pc !== pc) return;
           const channel = event.channel;
           channel.binaryType = 'arraybuffer';
           this.dataChannel = channel;
 
           channel.onopen = () => {
+            if (this.dataChannel !== channel) return;
             channel.binaryType = 'arraybuffer';
+            this.lastP2PPongTs = performance.now();
             if (this.fallbackTimer) {
               clearTimeout(this.fallbackTimer);
               this.fallbackTimer = null;
             }
-            this._setTransportMode('p2p', this.rttMs || 3);
+            this._setTransportMode('p2p');
             this._sendPing();
           };
 
           channel.onmessage = (msgEvent) => {
+            if (this.dataChannel !== channel) return;
             this._handleDataChannelMessage(msgEvent.data);
           };
 
           channel.onclose = () => {
+            if (this.dataChannel !== channel) return;
             if (!this.isDemoMode) {
-              this._setTransportMode('relay', this.rttMs);
+              this._setTransportMode('relay');
             }
           };
 
           channel.onerror = () => {
+            if (this.dataChannel !== channel) return;
             if (!this.isDemoMode) {
-              this._setTransportMode('relay', this.rttMs);
+              this._setTransportMode('relay');
             }
           };
         };
@@ -564,7 +580,7 @@
         }
       } catch (err) {
         console.warn('[Transport] WebRTC offer handling failed, falling back to Relay:', err);
-        this._setTransportMode('relay', this.rttMs);
+        this._setTransportMode('relay');
       }
     }
 
@@ -578,6 +594,8 @@
           return;
         }
 
+        this.lastP2PPongTs = performance.now();
+
         // 1. Fast-Path Binary Frame (ArrayBuffer or Uint8Array)
         const isArrayBuf =
           raw instanceof ArrayBuffer ||
@@ -589,16 +607,21 @@
           if (bytes.length === 0) return;
 
           const opcode = bytes[0];
+          // Bug #13 fix: allocate fresh 2-byte Uint8Array instead of mutating shared pongFrame
           if (opcode === OP_PING && bytes.length >= 2) {
-            this.pongFrame[1] = bytes[1];
-            this._sendBinaryDataChannel(this.pongFrame, true);
+            this._sendBinaryDataChannel(new Uint8Array([OP_PONG, bytes[1]]), true);
             return;
           }
+          // Bug #14 fix: clear pingTimestamps[seqByte] after reading t0
           if (opcode === OP_PONG && bytes.length >= 2) {
             const seqByte = bytes[1];
             const t0 = this.pingTimestamps[seqByte];
+            this.pingTimestamps[seqByte] = 0;
             if (t0 > 0) {
-              const sample = Math.max(1, Math.round(performance.now() - t0));
+              const sample = Math.max(0.5, performance.now() - t0);
+              if (this.transportMode !== 'p2p') {
+                this._setTransportMode('p2p');
+              }
               const median = this._recordRttSample(sample);
               this._setTransportMode('p2p', median);
             }
@@ -616,7 +639,10 @@
           return;
         }
         if (packet.type === 'pong' && typeof packet.t0 === 'number') {
-          const sample = Math.max(1, Math.round(performance.now() - packet.t0));
+          const sample = Math.max(0.5, performance.now() - packet.t0);
+          if (this.transportMode !== 'p2p') {
+            this._setTransportMode('p2p');
+          }
           const median = this._recordRttSample(sample);
           this._setTransportMode('p2p', median);
           return;
@@ -661,13 +687,15 @@
     /**
      * Encodes a controller input packet into a compact Uint8Array binary frame
      * with a trailing seqByte (seq & 0xff) for O(1) dual-path deduplication on the PC host:
-     * - 0x10 Key Pulse: [0x10, keyId, seqByte]
-     * - 0x11 Key Down:  [0x11, keyId, seqByte]
-     * - 0x12 Key Up:    [0x12, keyId, seqByte]
-     * - 0x13 ReleaseAll:[0x13, seqByte]
-     * - 0x14 StartTap:  [0x14, round(x*255), round(y*255), seqByte]
-     * - 0x15 LobbyNav:  [0x15, navId, seqByte]
-     * - 0x16 Command:   [0x16, cmdId, argByte, seqByte]
+     * - 0x10 Key Pulse:   [0x10, keyId, seqByte]
+     * - 0x11 Key Down:    [0x11, keyId, seqByte]
+     * - 0x12 Key Up:      [0x12, keyId, seqByte]
+     * - 0x13 ReleaseAll:  [0x13, seqByte]
+     * - 0x14 StartTap:    [0x14, round(x*255), round(y*255), seqByte]
+     * - 0x15 LobbyNav:    [0x15, navId, seqByte]
+     * - 0x16 Command:     [0x16, cmdId, argByte, seqByte]
+     * - 0x20 MouseDelta:  [0x20, dxInt8, dyInt8, seqByte]
+     * - 0x21 MouseAction: [0x21, actionId, paramInt8, seqByte]
      */
     _encodeBinaryInput(packet) {
       const type = packet.type;
@@ -691,14 +719,12 @@
       if (type === 'keyUp') {
         const keyId = KEY_TO_ID[packet.key];
         if (!keyId) return null;
-        // Always allow keyUp through backpressure so keys never stick
         return {
           frame: new Uint8Array([OP_KEY_UP, keyId, seqByte]),
           bypassBackpressure: true
         };
       }
       if (type === 'releaseAll') {
-        // Always allow releaseAll through backpressure so keys never stick
         return {
           frame: new Uint8Array([OP_RELEASE_ALL, seqByte]),
           bypassBackpressure: true
@@ -755,9 +781,9 @@
     }
 
     /**
-     * Sends a controller input packet over the binary WebRTC DataChannel fast lane
-     * AND simultaneously relays over Socket.IO (sharing the same seqByte so the PC host
-     * executes whichever copy arrives first in 0–3ms and deduplicates the second copy in O(1)).
+     * Sends a controller input packet over the binary WebRTC DataChannel fast lane.
+     * When P2P is healthy (recent pong within 1200ms), skips redundant Socket.IO relay for
+     * in-game actions so zero main-thread JSON/TCP work contends with the UDP DataChannel.
      */
     sendInput(packet) {
       const seq = ++this.seqCounter;
@@ -799,12 +825,19 @@
         }
       }
 
-      // Always emit discrete inputs over Socket.IO relay when connected as redundant zero-drop delivery
-      // (both P2P binary and Socket.IO relay share seqByte, so the PC executes whichever
-      // arrives first and deduplicates the second copy in O(1)). For high-frequency mouseDelta,
-      // only fall back to Socket.IO relay when P2P DataChannel did not carry the frame.
+      // Only emit over Socket.IO relay when P2P did not send the packet, OR for critical
+      // lobby/system commands (nav, command, releaseAll, startTap), OR if P2P hasn't received
+      // a frame in >1200ms.
+      const isP2PHealthy =
+        sentOverP2P && performance.now() - this.lastP2PPongTs < 1200;
+      const isSystemPacket =
+        packet.type === 'nav' ||
+        packet.type === 'command' ||
+        packet.type === 'releaseAll' ||
+        packet.type === 'startTap';
+
       let sentOverRelay = false;
-      const shouldRelay = !(sentOverP2P && packet.type === 'mouseDelta');
+      const shouldRelay = !isP2PHealthy || (isSystemPacket && packet.type !== 'mouseDelta');
       if (shouldRelay && this.socket && this.socket.connected && this.isPaired && this.roomCode) {
         this.socket.emit('relay:input', {
           ...compactPacket,
@@ -813,7 +846,7 @@
         });
         sentOverRelay = true;
         if (!sentOverP2P && this.transportMode === 'connecting') {
-          this._setTransportMode('relay', this.rttMs);
+          this._setTransportMode('relay');
         }
       }
 
@@ -845,7 +878,7 @@
 
     _sendPing() {
       if (this.isDemoMode) {
-        this._recordRttSample(3 + Math.floor(Math.random() * 2));
+        this._recordRttSample(3 + Math.random() * 2);
         this._emitTelemetry();
         return;
       }
@@ -856,11 +889,10 @@
 
       const now = performance.now();
       if (this.dataChannel && this.dataChannel.readyState === 'open') {
-        // 2-Byte Binary P2P Wi-Fi Radio Keep-Alive Ping ([0x01, seqByte])
+        // Bug #13 fix: allocate fresh 2-byte Uint8Array([OP_PING, seqByte])
         const seqByte = (this.pingSeqByte = (this.pingSeqByte + 1) & 0xff);
         this.pingTimestamps[seqByte] = now;
-        this.pingFrame[1] = seqByte;
-        this._sendBinaryDataChannel(this.pingFrame, true);
+        this._sendBinaryDataChannel(new Uint8Array([OP_PING, seqByte]), true);
       } else if (
         this.socket &&
         this.socket.connected &&
@@ -875,6 +907,13 @@
     }
 
     _setTransportMode(mode, rttMs) {
+      // Bug #12 fix: clear rttSamples when transitioning between transport modes (p2p <-> relay)
+      if (this.transportMode !== mode) {
+        this.rttSamples.length = 0;
+        if (typeof rttMs !== 'number') {
+          this.rttMs = null;
+        }
+      }
       this.transportMode = mode;
       if (typeof rttMs === 'number') {
         this.rttMs = rttMs;
@@ -925,30 +964,42 @@
         game: nextGame
       };
 
-      // Switch between 100ms active Wi-Fi radio keep-alive in 'playing' and 1500ms in 'lobby'
+      // Switch between 45ms active Wi-Fi radio keep-alive in 'playing' and 250ms in 'lobby'
       this._updatePingCadenceForMode(nextMode);
 
       this.onStateChange(this.state);
     }
 
-    _cleanupPeerConnection() {
+    _cleanupPeerConnection(clearIceCandidates = true) {
       if (this.fallbackTimer) {
         clearTimeout(this.fallbackTimer);
         this.fallbackTimer = null;
       }
+      // Bug #16 fix: detach event listeners before closing to prevent stale async close callbacks
       if (this.dataChannel) {
-        try {
-          this.dataChannel.close();
-        } catch (_e) {}
+        const oldDc = this.dataChannel;
         this.dataChannel = null;
+        oldDc.onopen = null;
+        oldDc.onmessage = null;
+        oldDc.onclose = null;
+        oldDc.onerror = null;
+        try {
+          oldDc.close();
+        } catch (_e) {}
       }
       if (this.pc) {
-        try {
-          this.pc.close();
-        } catch (_e) {}
+        const oldPc = this.pc;
         this.pc = null;
+        oldPc.onicecandidate = null;
+        oldPc.onconnectionstatechange = null;
+        oldPc.ondatachannel = null;
+        try {
+          oldPc.close();
+        } catch (_e) {}
       }
-      this.pendingIceCandidates = [];
+      if (clearIceCandidates) {
+        this.pendingIceCandidates = [];
+      }
     }
   }
 

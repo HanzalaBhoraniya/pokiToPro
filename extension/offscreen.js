@@ -18,8 +18,8 @@
     bundlePolicy: 'max-bundle'
   };
   const P2P_FALLBACK_TIMEOUT_MS = 2500;
-  const RTT_WINDOW_SIZE = 7;
-  const HOST_PING_THROTTLE_MS = 400;
+  const RTT_WINDOW_SIZE = 5;
+  const HOST_PING_THROTTLE_MS = 180;
 
   // Binary Wire Protocol Opcodes
   const OP_PING = 0x01;
@@ -96,26 +96,39 @@
   const rttSamples = [];
   let offscreenSeqCounter = 0;
 
-  // Pre-allocated binary ping/pong ring buffer & scratch frames (zero allocation)
+  // Binary ping/pong ring buffer (fresh 2-byte frames allocated per send to prevent Bug #13)
   let pingSeqByte = 0;
   const pingTimestamps = new Float64Array(256);
-  const pingFrame = new Uint8Array([OP_PING, 0]);
-  const pongFrame = new Uint8Array([OP_PONG, 0]);
   let lastHostPingTs = 0;
+  let lastRelayPingTs = 0;
   let lastBroadcastTelemetryTs = 0;
+  let lastBroadcastRtt = null;
+  let lastBroadcastMode = '';
+  let lastBroadcastConnected = null;
 
   /**
-   * Rolling Median (P50) over the last 7 RTT samples so single-frame WebGL
-   * or GC pauses never cause erratic HUD spikes.
+   * Bug #12 fix: Clear rttSamples whenever transportMode transitions between 'p2p' and 'relay'
    */
-  function recordRttSample(sampleMs) {
-    const clamped = Math.max(1, Math.round(sampleMs));
-    rttSamples.push(clamped);
+  function setHostTransportMode(nextMode) {
+    if (transportMode !== nextMode) {
+      rttSamples.length = 0;
+      rttMs = null;
+      transportMode = nextMode;
+    }
+  }
+
+  /**
+   * Fast 5-sample one-way latency estimator (P25/P50 low-jitter filter)
+   * so single-frame WebGL or GC pauses never cause erratic HUD spikes.
+   */
+  function recordRttSample(rawRttMs) {
+    const oneWayMs = Math.max(1, Math.round(rawRttMs * 0.5));
+    rttSamples.push(oneWayMs);
     if (rttSamples.length > RTT_WINDOW_SIZE) {
       rttSamples.shift();
     }
     const sorted = rttSamples.slice().sort((a, b) => a - b);
-    rttMs = sorted[Math.floor(sorted.length / 2)];
+    rttMs = sorted[Math.floor(sorted.length / 3)];
     return rttMs;
   }
 
@@ -192,21 +205,29 @@
     }
     rttSamples.length = 0;
     rttMs = null;
-    cleanupPeerConnection();
-    transportMode = socket && socket.connected ? 'ready' : 'waking';
+    cleanupPeerConnection(true);
+    setHostTransportMode(socket && socket.connected ? 'ready' : 'waking');
     notifyControllerConnectionChanged(false);
     broadcastTelemetry(true);
   }
 
   function broadcastTelemetry(force = true) {
     if (isP2PDataChannelOpen()) {
-      transportMode = 'p2p';
+      setHostTransportMode('p2p');
     }
     const now = performance.now();
-    if (!force && now - lastBroadcastTelemetryTs < 450) {
+    const hasValueChanged =
+      rttMs !== lastBroadcastRtt ||
+      transportMode !== lastBroadcastMode ||
+      controllerConnected !== lastBroadcastConnected;
+
+    if (!force && !hasValueChanged && now - lastBroadcastTelemetryTs < 250) {
       return;
     }
     lastBroadcastTelemetryTs = now;
+    lastBroadcastRtt = rttMs;
+    lastBroadcastMode = transportMode;
+    lastBroadcastConnected = controllerConnected;
 
     chrome.runtime
       .sendMessage({
@@ -311,7 +332,7 @@
 
     socket.on('connect', () => {
       if (!controllerConnected && !isP2PDataChannelOpen()) {
-        transportMode = 'ready';
+        setHostTransportMode('ready');
       }
       socket.emit(
         'host:create-room',
@@ -329,11 +350,9 @@
             if (isConnected) {
               notifyControllerConnectionChanged(true);
             }
-            transportMode = p2pOpen
-              ? 'p2p'
-              : controllerConnected
-                ? 'relay'
-                : 'ready';
+            setHostTransportMode(
+              p2pOpen ? 'p2p' : controllerConnected ? 'relay' : 'ready'
+            );
             broadcastTelemetry(true);
           }
         }
@@ -351,9 +370,9 @@
           notifyControllerConnectionChanged(true);
         }
         if (p2pOpen) {
-          transportMode = 'p2p';
+          setHostTransportMode('p2p');
         } else if (!controllerConnected) {
-          transportMode = 'ready';
+          setHostTransportMode('ready');
         }
         broadcastTelemetry(true);
       }
@@ -362,7 +381,7 @@
     socket.on('disconnect', () => {
       relayControllerPresent = false;
       if (!isP2PDataChannelOpen()) {
-        transportMode = 'waking';
+        setHostTransportMode('waking');
         broadcastTelemetry(true);
       }
     });
@@ -378,7 +397,7 @@
 
       // Only reuse the existing DataChannel if BOTH the joining phone and the host report an open P2P channel
       if (Boolean(payload && payload.hasOpenP2P) && isP2PDataChannelOpen()) {
-        transportMode = 'p2p';
+        setHostTransportMode('p2p');
         broadcastTelemetry(true);
         return;
       }
@@ -406,9 +425,8 @@
       p2pDisconnectProbeTimer = setTimeout(() => {
         p2pDisconnectProbeTimer = null;
         if (relayControllerPresent) return;
-        // If no P2P frame arrived after the probe was sent, the WebRTC peer is also gone
         if (!isP2PDataChannelOpen() || lastP2PActivityTs < probeStartTs) {
-          cleanupPeerConnection();
+          cleanupPeerConnection(true);
           evaluateControllerDisconnect();
         }
       }, 900);
@@ -455,7 +473,7 @@
         notifyControllerConnectionChanged(true);
       }
       if (!isP2PDataChannelOpen()) {
-        transportMode = 'relay';
+        setHostTransportMode('relay');
         broadcastTelemetry(false);
       }
       if (typeof packet.seqByte !== 'number' && typeof packet.seq === 'number') {
@@ -479,6 +497,9 @@
 
     socket.on('relay:pong', (payload = {}) => {
       if (payload && typeof payload.t0 === 'number') {
+        if (!isP2PDataChannelOpen()) {
+          setHostTransportMode('relay');
+        }
         recordRttSample(performance.now() - payload.t0);
         broadcastTelemetry(false);
       }
@@ -492,7 +513,7 @@
     if (fallbackTimer) clearTimeout(fallbackTimer);
     fallbackTimer = setTimeout(() => {
       if (!isP2PDataChannelOpen()) {
-        transportMode = 'relay';
+        setHostTransportMode('relay');
         if (socket && socket.connected && roomCode) {
           socket.emit('relay:ping', { roomCode, t0: performance.now() });
         }
@@ -503,21 +524,24 @@
 
   async function startWebRTCOffer() {
     try {
-      cleanupPeerConnection();
+      // Bug #15 & #16 fix: clean up old peer connection without wiping early ICE candidates
+      cleanupPeerConnection(false);
       armFallbackTimer();
 
-      pc = new RTCPeerConnection(STUN_CONFIG);
-      pendingIceCandidates = [];
+      const activePc = new RTCPeerConnection(STUN_CONFIG);
+      pc = activePc;
 
       // Create unordered, zero-retransmit RTCDataChannel with binaryType = 'arraybuffer'
-      dataChannel = pc.createDataChannel('poki-input', {
+      const activeDc = activePc.createDataChannel('poki-input', {
         ordered: false,
         maxRetransmits: 0
       });
-      dataChannel.binaryType = 'arraybuffer';
+      activeDc.binaryType = 'arraybuffer';
+      dataChannel = activeDc;
 
-      dataChannel.onopen = () => {
-        dataChannel.binaryType = 'arraybuffer';
+      activeDc.onopen = () => {
+        if (dataChannel !== activeDc) return;
+        activeDc.binaryType = 'arraybuffer';
         lastP2PActivityTs = Date.now();
         if (fallbackTimer) {
           clearTimeout(fallbackTimer);
@@ -527,20 +551,22 @@
           clearTimeout(p2pDisconnectProbeTimer);
           p2pDisconnectProbeTimer = null;
         }
-        transportMode = 'p2p';
+        setHostTransportMode('p2p');
         notifyControllerConnectionChanged(true);
         broadcastTelemetry(true);
         syncStateToController();
         sendDataChannelPing(true);
       };
 
-      dataChannel.onmessage = (event) => {
+      activeDc.onmessage = (event) => {
+        if (dataChannel !== activeDc) return;
         handleDataChannelMessage(event.data);
       };
 
-      dataChannel.onclose = () => {
+      activeDc.onclose = () => {
+        if (dataChannel !== activeDc) return;
         if (relayControllerPresent) {
-          transportMode = 'relay';
+          setHostTransportMode('relay');
           if (socket && socket.connected && roomCode) {
             socket.emit('relay:ping', { roomCode, t0: performance.now() });
           }
@@ -550,16 +576,18 @@
         }
       };
 
-      dataChannel.onerror = () => {
+      activeDc.onerror = () => {
+        if (dataChannel !== activeDc) return;
         if (relayControllerPresent) {
-          transportMode = 'relay';
+          setHostTransportMode('relay');
           broadcastTelemetry(true);
         } else if (!isP2PDataChannelOpen()) {
           evaluateControllerDisconnect();
         }
       };
 
-      pc.onicecandidate = (event) => {
+      activePc.onicecandidate = (event) => {
+        if (pc !== activePc) return;
         if (
           event.candidate &&
           !isLinkLocalCandidate(event.candidate) &&
@@ -574,9 +602,9 @@
       };
 
       const handlePeerStateChange = () => {
-        if (!pc) return;
-        const st = pc.connectionState;
-        const iceSt = pc.iceConnectionState;
+        if (pc !== activePc) return;
+        const st = activePc.connectionState;
+        const iceSt = activePc.iceConnectionState;
         if (
           st === 'failed' ||
           st === 'disconnected' ||
@@ -587,32 +615,32 @@
         ) {
           if (relayControllerPresent) {
             if (!isP2PDataChannelOpen()) {
-              transportMode = 'relay';
+              setHostTransportMode('relay');
               broadcastTelemetry(true);
             }
           } else {
-            cleanupPeerConnection();
+            cleanupPeerConnection(true);
             evaluateControllerDisconnect();
           }
         }
       };
 
-      pc.onconnectionstatechange = handlePeerStateChange;
-      pc.oniceconnectionstatechange = handlePeerStateChange;
+      activePc.onconnectionstatechange = handlePeerStateChange;
+      activePc.oniceconnectionstatechange = handlePeerStateChange;
 
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      const offer = await activePc.createOffer();
+      await activePc.setLocalDescription(offer);
 
       if (socket && roomCode) {
         socket.emit('webrtc:offer', {
           roomCode,
-          offer: pc.localDescription,
-          sdp: pc.localDescription
+          offer: activePc.localDescription,
+          sdp: activePc.localDescription
         });
       }
     } catch (err) {
       console.warn('[Offscreen] WebRTC offer creation failed, using Relay:', err);
-      transportMode = 'relay';
+      setHostTransportMode('relay');
       broadcastTelemetry(true);
     }
   }
@@ -644,23 +672,23 @@
 
         const opcode = bytes[0];
 
-        // 0x01 Ping (2 bytes): immediately echo [0x02, seqByte] with zero allocation
+        // 0x01 Ping (2 bytes): immediately echo fresh [0x02, seqByte] (Bug #13 fix)
         if (opcode === OP_PING && bytes.length >= 2) {
           if (isP2PDataChannelOpen()) {
-            pongFrame[1] = bytes[1];
-            dataChannel.send(pongFrame);
+            dataChannel.send(new Uint8Array([OP_PONG, bytes[1]]));
           }
           sendDataChannelPing(false);
           return;
         }
 
-        // 0x02 Pong (2 bytes): compute P50 median RTT from pre-allocated Float64Array(256)
+        // 0x02 Pong (2 bytes): compute filtered one-way latency and clear pingTimestamps[seqByte] (Bug #14 fix)
         if (opcode === OP_PONG && bytes.length >= 2) {
           const seqByte = bytes[1];
           const t0 = pingTimestamps[seqByte];
+          pingTimestamps[seqByte] = 0;
           if (t0 > 0) {
+            setHostTransportMode('p2p');
             recordRttSample(performance.now() - t0);
-            transportMode = 'p2p';
             broadcastTelemetry(false);
           }
           return;
@@ -819,8 +847,8 @@
       }
 
       if (packet.type === 'pong' && typeof packet.t0 === 'number') {
+        setHostTransportMode('p2p');
         recordRttSample(performance.now() - packet.t0);
-        transportMode = 'p2p';
         broadcastTelemetry(false);
         return;
       }
@@ -838,32 +866,60 @@
     }
     lastHostPingTs = now;
     try {
+      // Bug #13 fix: allocate fresh 2-byte Uint8Array([OP_PING, seqByte])
       const seqByte = (pingSeqByte = (pingSeqByte + 1) & 0xff);
       pingTimestamps[seqByte] = now;
-      pingFrame[1] = seqByte;
-      dataChannel.send(pingFrame);
+      dataChannel.send(new Uint8Array([OP_PING, seqByte]));
     } catch (_e) {}
   }
 
-  function cleanupPeerConnection() {
+  function cleanupPeerConnection(clearIceCandidates = true) {
     if (fallbackTimer) {
       clearTimeout(fallbackTimer);
       fallbackTimer = null;
     }
+    // Bug #16 fix: detach event listeners before closing to prevent stale close events
     if (dataChannel) {
-      try {
-        dataChannel.close();
-      } catch (_e) {}
+      const oldDc = dataChannel;
       dataChannel = null;
+      oldDc.onopen = null;
+      oldDc.onmessage = null;
+      oldDc.onclose = null;
+      oldDc.onerror = null;
+      try {
+        oldDc.close();
+      } catch (_e) {}
     }
     if (pc) {
-      try {
-        pc.close();
-      } catch (_e) {}
+      const oldPc = pc;
       pc = null;
+      oldPc.onicecandidate = null;
+      oldPc.onconnectionstatechange = null;
+      oldPc.oniceconnectionstatechange = null;
+      try {
+        oldPc.close();
+      } catch (_e) {}
     }
-    pendingIceCandidates = [];
+    if (clearIceCandidates) {
+      pendingIceCandidates = [];
+    }
   }
+
+  // Bug #11 fix: Active periodic host-side ping loop so TV HUD latency updates continuously
+  setInterval(() => {
+    if (isP2PDataChannelOpen()) {
+      sendDataChannelPing(false);
+    } else if (
+      controllerConnected &&
+      socket &&
+      socket.connected &&
+      roomCode &&
+      performance.now() - lastRelayPingTs >= 1200
+    ) {
+      lastRelayPingTs = performance.now();
+      socket.emit('relay:ping', { roomCode, t0: lastRelayPingTs });
+    }
+  }, 250);
 
   // 20-second keepalive heartbeat to prevent Service Worker or Offscreen idle suspension
   setInterval(() => {

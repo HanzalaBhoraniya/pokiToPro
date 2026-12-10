@@ -880,11 +880,15 @@
       lobbyRoomCodeEl.textContent = roomCode;
     }
 
-    const msLabel = typeof rttMs === 'number' ? `${rttMs}ms` : '4ms';
+    const hasMeasuredRtt = typeof rttMs === 'number' && Number.isFinite(rttMs);
+    const msLabel = hasMeasuredRtt ? `${Math.max(1, Math.round(rttMs))}ms` : '--ms';
     let label = `P2P • ${msLabel}`;
     let modeClass = 'mode-p2p';
 
-    if (transportMode === 'relay' || transportMode === 'connecting') {
+    if (transportMode === 'connecting') {
+      label = hasMeasuredRtt ? `Sync • ${msLabel}` : 'Connecting...';
+      modeClass = 'mode-connecting';
+    } else if (transportMode === 'relay') {
       label = `Relay • ${msLabel}`;
       modeClass = 'mode-relay';
     }
@@ -1172,42 +1176,46 @@
     });
   });
 
-  // Allow dragging the steering dial in Demo or desktop preview
+  // Allow dragging the steering dial in Demo or desktop preview (Bug #7 fix: track pointerId + pointercancel)
   [gyroDialCircle, racerDialCircle].forEach((dialEl) => {
     if (!dialEl) return;
-    let draggingDial = false;
+    let draggingPointerId = null;
     const updateDialFromPointer = (clientX) => {
       const rect = dialEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
       const center = rect.left + rect.width / 2;
       const norm = Math.max(-1, Math.min(1, (clientX - center) / (rect.width / 2)));
       gyroEngine.setManualTilt(Math.round(norm * 75));
     };
     dialEl.addEventListener('pointerdown', (e) => {
       if (e.target === btnGyroIosPerm || e.target === btnRacerIosPerm) return;
-      draggingDial = true;
+      draggingPointerId = e.pointerId;
       updateDialFromPointer(e.clientX);
     });
     window.addEventListener('pointermove', (e) => {
-      if (!draggingDial) return;
+      if (draggingPointerId === null || e.pointerId !== draggingPointerId) return;
       updateDialFromPointer(e.clientX);
     });
-    window.addEventListener('pointerup', () => {
-      if (!draggingDial) return;
-      draggingDial = false;
+    const endDialDrag = (e) => {
+      if (draggingPointerId === null) return;
+      if (e && typeof e.pointerId === 'number' && e.pointerId !== draggingPointerId) return;
+      draggingPointerId = null;
       gyroEngine.setManualTilt(0);
-    });
+    };
+    window.addEventListener('pointerup', endDialDrag);
+    window.addEventListener('pointercancel', endDialDrag);
   });
 
   // --------------------------------------------------------------------------
   // 9. Screen 1 — TV Lobby Navigation Remote (D-Pad + Swipe)
   // --------------------------------------------------------------------------
   function sendLobbyNav(action, buttonEl) {
-    triggerHaptic(15);
-    flashButtonPress(buttonEl, 130);
     transport.sendInput({
       type: 'nav',
       action
     });
+    triggerHaptic(15);
+    flashButtonPress(buttonEl, 130);
     if (lastInputReadout) {
       lastInputReadout.textContent = `Sent: ${action}`;
     }
@@ -1366,6 +1374,7 @@
 
     let swipeState = null;
     let lastTapTs = 0;
+    const SWIPE_REVERSAL_COOLDOWN_MS = 140;
 
     padEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -1375,17 +1384,22 @@
       const rect = padEl.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
+      const now = performance.now();
 
       swipeState = {
         pointerId: e.pointerId,
         anchorX: x,
         anchorY: y,
-        startTime: performance.now(),
-        swipedInGesture: false
+        extremumX: x,
+        extremumY: y,
+        startTime: now,
+        swipedInGesture: false,
+        lockedDir: null,
+        lastSwipeTs: 0
       };
 
       if (isSwipeTrailEnabled) {
-        trailPoints.push({ x, y, t: performance.now() });
+        trailPoints.push({ x, y, t: now });
         startRenderLoop();
       }
     });
@@ -1395,18 +1409,51 @@
       const rect = padEl.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
+      const now = performance.now();
 
       if (isSwipeTrailEnabled) {
-        trailPoints.push({ x, y, t: performance.now() });
+        trailPoints.push({ x, y, t: now });
         startRenderLoop();
       }
 
-      const dx = x - swipeState.anchorX;
-      const dy = y - swipeState.anchorY;
-      const dist = Math.hypot(dx, dy);
       const threshold = activeConfig.swipeThresholdPx || 28;
 
-      if (dist >= threshold) {
+      // Bug #3 fix: 1 swipe gesture = 1 arrow key.
+      // Once a swipe fires in a direction, track the furthest point in that direction
+      // and NEVER fire the same direction twice in the same touch stroke.
+      // Only allow a second swipe in the same touch if the user reverses/changes direction
+      // from the extremum by >= threshold * 1.35 after SWIPE_REVERSAL_COOLDOWN_MS.
+      if (swipeState.swipedInGesture) {
+        if (swipeState.lockedDir === 'RIGHT' && x > swipeState.extremumX) {
+          swipeState.extremumX = x;
+          swipeState.extremumY = y;
+          return;
+        }
+        if (swipeState.lockedDir === 'LEFT' && x < swipeState.extremumX) {
+          swipeState.extremumX = x;
+          swipeState.extremumY = y;
+          return;
+        }
+        if (swipeState.lockedDir === 'DOWN' && y > swipeState.extremumY) {
+          swipeState.extremumX = x;
+          swipeState.extremumY = y;
+          return;
+        }
+        if (swipeState.lockedDir === 'UP' && y < swipeState.extremumY) {
+          swipeState.extremumX = x;
+          swipeState.extremumY = y;
+          return;
+        }
+      }
+
+      const refX = swipeState.swipedInGesture ? swipeState.extremumX : swipeState.anchorX;
+      const refY = swipeState.swipedInGesture ? swipeState.extremumY : swipeState.anchorY;
+      const dx = x - refX;
+      const dy = y - refY;
+      const dist = Math.hypot(dx, dy);
+      const effectiveThreshold = swipeState.swipedInGesture ? threshold * 1.35 : threshold;
+
+      if (dist >= effectiveThreshold) {
         let dir = 'UP';
         let keyToFire = activeConfig.keys.up || 'ArrowUp';
         if (Math.abs(dx) > Math.abs(dy)) {
@@ -1422,14 +1469,28 @@
           keyToFire = activeConfig.keys.down || 'ArrowDown';
         }
 
-        triggerHaptic(15);
+        // Prevent duplicate trigger in the same direction during a single stroke
+        if (
+          swipeState.swipedInGesture &&
+          (dir === swipeState.lockedDir || now - swipeState.lastSwipeTs < SWIPE_REVERSAL_COOLDOWN_MS)
+        ) {
+          return;
+        }
+
+        // Send network input FIRST before haptics/canvas burst for minimum latency
         transport.sendInput({ type: 'key', key: keyToFire });
-        flashGuide(dir);
-        spawnBurst(x, y);
 
         swipeState.anchorX = x;
         swipeState.anchorY = y;
+        swipeState.extremumX = x;
+        swipeState.extremumY = y;
         swipeState.swipedInGesture = true;
+        swipeState.lockedDir = dir;
+        swipeState.lastSwipeTs = now;
+
+        triggerHaptic(15);
+        flashGuide(dir);
+        spawnBurst(x, y);
       }
     });
 
@@ -1445,11 +1506,11 @@
         const now = performance.now();
         if (now - lastTapTs <= 260) {
           lastTapTs = 0;
-          triggerHaptic(22);
           transport.sendInput({
             type: 'key',
             key: activeConfig.doubleTapKey || 'Space'
           });
+          triggerHaptic(22);
           spawnBurst(tapX, tapY);
         } else {
           lastTapTs = now;
@@ -1483,24 +1544,25 @@
         btn.setPointerCapture(e.pointerId);
       } catch (_err) {}
       const targetKey = activeConfig.keys[keyProp] || fallbackKey;
-      triggerHaptic(14);
-      btn.classList.add('is-pressed');
 
       if (activeConfig.holdMode) {
         activeDpadPointers.set(e.pointerId, { btn, key: targetKey });
         transport.sendInput({ type: 'keyDown', key: targetKey });
+        btn.classList.add('is-pressed');
       } else {
         transport.sendInput({ type: 'key', key: targetKey });
+        btn.classList.add('is-pressed');
         setTimeout(() => btn.classList.remove('is-pressed'), 130);
       }
+      triggerHaptic(14);
     });
 
     const releaseDpad = (e) => {
       const held = activeDpadPointers.get(e.pointerId);
       if (held) {
         activeDpadPointers.delete(e.pointerId);
-        held.btn.classList.remove('is-pressed');
         transport.sendInput({ type: 'keyUp', key: held.key });
+        held.btn.classList.remove('is-pressed');
       } else {
         btn.classList.remove('is-pressed');
       }
@@ -1529,14 +1591,20 @@
 
     padEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      // Bug #6 fix: If an earlier pointer was holding a key on this pad, release it first
+      // so multi-touch on the same pad can never strand Spacebar down.
+      if (state && state.holdingKey) {
+        transport.sendInput({ type: 'keyUp', key: state.holdingKey });
+        state = null;
+      }
       try {
         padEl.setPointerCapture(e.pointerId);
       } catch (_err) {}
       const primaryKey =
         activeConfig.primaryKey || activeConfig.keys.action || 'Space';
-      triggerHaptic(15);
-      padEl.classList.add('is-holding');
       transport.sendInput({ type: 'keyDown', key: primaryKey });
+      padEl.classList.add('is-holding');
+      triggerHaptic(15);
 
       state = {
         pointerId: e.pointerId,
@@ -1577,8 +1645,8 @@
           dir = 'DOWN';
         }
 
-        triggerHaptic(14);
         transport.sendInput({ type: 'key', key: arrowKey });
+        triggerHaptic(14);
         const guideEl = onebtnGuides[dir];
         if (guideEl) {
           guideEl.classList.add('is-flashed');
@@ -1611,18 +1679,24 @@
     let startPt = null;
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      triggerHaptic(15);
-      flashButtonPress(btn, 140);
-      const targetKey = activeConfig.keys[defaultKeyProp] || fallbackKey;
-      transport.sendInput({ type: 'key', key: targetKey });
-      startPt = { x: e.clientX, y: e.clientY, swiped: false };
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+      btn.classList.add('is-pressed');
+      // Bug #5 fix: Do not fire Jump/Slide on pointerdown before knowing if user is swipe-turning
+      startPt = {
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        resolved: false
+      };
     });
     btn.addEventListener('pointermove', (e) => {
-      if (!startPt || startPt.swiped) return;
+      if (!startPt || e.pointerId !== startPt.pointerId || startPt.resolved) return;
       const dx = e.clientX - startPt.x;
       const dy = e.clientY - startPt.y;
       if (Math.hypot(dx, dy) >= (activeConfig.swipeThresholdPx || 28)) {
-        startPt.swiped = true;
+        startPt.resolved = true;
         if (Math.abs(dx) > Math.abs(dy)) {
           const turnKey =
             dx > 0
@@ -1630,11 +1704,32 @@
               : activeConfig.keys.left || 'ArrowLeft';
           gyroEngine.suppressLaneSteps(400);
           transport.sendInput({ type: 'key', key: turnKey });
+          triggerHaptic(15);
+        } else {
+          const vertKey =
+            dy > 0
+              ? activeConfig.keys.down || 'ArrowDown'
+              : activeConfig.keys.up || 'ArrowUp';
+          transport.sendInput({ type: 'key', key: vertKey });
+          triggerHaptic(15);
         }
       }
     });
-    btn.addEventListener('pointerup', () => {
+    btn.addEventListener('pointerup', (e) => {
+      if (!startPt || e.pointerId !== startPt.pointerId) return;
+      const wasResolved = startPt.resolved;
       startPt = null;
+      btn.classList.remove('is-pressed');
+      if (!wasResolved) {
+        const targetKey = activeConfig.keys[defaultKeyProp] || fallbackKey;
+        transport.sendInput({ type: 'key', key: targetKey });
+        triggerHaptic(15);
+      }
+    });
+    btn.addEventListener('pointercancel', (e) => {
+      if (!startPt || e.pointerId !== startPt.pointerId) return;
+      startPt = null;
+      btn.classList.remove('is-pressed');
     });
   }
 
@@ -1655,24 +1750,31 @@
   function bindHoldPedal(btn, keyResolver, activeClass = 'is-holding') {
     if (!btn) return;
     let activeKey = null;
+    let activePointerId = null;
 
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (activeKey && activePointerId !== null && activePointerId !== e.pointerId) {
+        transport.sendInput({ type: 'keyUp', key: activeKey });
+      }
       try {
         btn.setPointerCapture(e.pointerId);
       } catch (_err) {}
+      activePointerId = e.pointerId;
       activeKey = keyResolver();
-      triggerHaptic(14);
-      btn.classList.add(activeClass);
       transport.sendInput({ type: 'keyDown', key: activeKey });
+      btn.classList.add(activeClass);
+      triggerHaptic(14);
     });
 
-    const release = () => {
+    const release = (e) => {
       if (!activeKey) return;
+      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
       const k = activeKey;
       activeKey = null;
-      btn.classList.remove(activeClass);
+      activePointerId = null;
       transport.sendInput({ type: 'keyUp', key: k });
+      btn.classList.remove(activeClass);
     };
 
     btn.addEventListener('pointerup', release);
@@ -1692,19 +1794,17 @@
   if (btnRacerCam) {
     btnRacerCam.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      triggerHaptic(14);
-      flashButtonPress(btnRacerCam, 130);
       transport.sendInput({
         type: 'key',
         key: activeConfig.keys.camera || 'c'
       });
+      triggerHaptic(14);
+      flashButtonPress(btnRacerCam, 130);
     });
   }
 
   // Start / Play / Action Triggers across all profiles
   function triggerStartTap(btn) {
-    triggerHaptic(18);
-    flashButtonPress(btn, 140);
     if (String(activeConfig.controllerType).toLowerCase() === 'tilt-swipe') {
       gyroEngine.resetLaneCenter();
       updateRunnerLaneBar(0);
@@ -1713,17 +1813,19 @@
       type: 'startTap',
       startTap: activeConfig.startTap || { x: 0.5, y: 0.75 }
     });
+    triggerHaptic(18);
+    flashButtonPress(btn, 140);
   }
 
   function triggerSecondaryAction(btn) {
-    triggerHaptic(18);
-    flashButtonPress(btn, 140);
     const key =
       activeConfig.keys.action ||
       activeConfig.keys.boost ||
       activeConfig.doubleTapKey ||
       'Space';
     transport.sendInput({ type: 'key', key });
+    triggerHaptic(18);
+    flashButtonPress(btn, 140);
   }
 
   [
@@ -1924,25 +2026,27 @@
 
   function bindMouseFireButton(btn) {
     if (!btn) return;
-    let firing = false;
+    let activePointerId = null;
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
       try {
         btn.setPointerCapture(e.pointerId);
       } catch (_err) {}
-      firing = true;
-      triggerHaptic(16);
-      btn.classList.add('is-pressed');
       transport.sendInput({ type: 'mouseAction', action: 'leftDown' });
+      btn.classList.add('is-pressed');
+      triggerHaptic(16);
     });
 
     const releaseFire = (e) => {
-      if (!firing) return;
+      if (activePointerId === null) return;
+      if (e && typeof e.pointerId === 'number' && e.pointerId !== activePointerId) return;
       if (e) e.stopPropagation();
-      firing = false;
-      btn.classList.remove('is-pressed');
+      activePointerId = null;
       transport.sendInput({ type: 'mouseAction', action: 'leftUp' });
+      btn.classList.remove('is-pressed');
     };
 
     btn.addEventListener('pointerup', releaseFire);
@@ -1956,35 +2060,37 @@
     btnFpsReload.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      triggerHaptic(14);
-      flashButtonPress(btnFpsReload, 140);
       transport.sendInput({
         type: 'key',
         key: activeConfig.keys.reload || 'r'
       });
+      triggerHaptic(14);
+      flashButtonPress(btnFpsReload, 140);
     });
   }
 
   if (btnFpsScope) {
-    let scoping = false;
+    let scopePointerId = null;
     btnFpsScope.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (scopePointerId !== null) return;
+      scopePointerId = e.pointerId;
       try {
         btnFpsScope.setPointerCapture(e.pointerId);
       } catch (_err) {}
-      scoping = true;
-      triggerHaptic(14);
-      btnFpsScope.classList.add('is-pressed');
       transport.sendInput({ type: 'mouseAction', action: 'rightDown' });
+      btnFpsScope.classList.add('is-pressed');
+      triggerHaptic(14);
     });
 
     const releaseScope = (e) => {
-      if (!scoping) return;
+      if (scopePointerId === null) return;
+      if (e && typeof e.pointerId === 'number' && e.pointerId !== scopePointerId) return;
       if (e) e.stopPropagation();
-      scoping = false;
-      btnFpsScope.classList.remove('is-pressed');
+      scopePointerId = null;
       transport.sendInput({ type: 'mouseAction', action: 'rightUp' });
+      btnFpsScope.classList.remove('is-pressed');
     };
 
     btnFpsScope.addEventListener('pointerup', releaseScope);
@@ -2025,49 +2131,47 @@
 
   function setHoldDragLatch(latched) {
     isHoldDragLatched = Boolean(latched);
-    if (btnTrackpadHoldDrag) {
-      btnTrackpadHoldDrag.classList.toggle('is-latched', isHoldDragLatched);
-      btnTrackpadHoldDrag.setAttribute('aria-pressed', isHoldDragLatched ? 'true' : 'false');
-    }
     transport.sendInput({
       type: 'mouseAction',
       action: isHoldDragLatched ? 'leftDown' : 'leftUp'
     });
+    if (btnTrackpadHoldDrag) {
+      btnTrackpadHoldDrag.classList.toggle('is-latched', isHoldDragLatched);
+      btnTrackpadHoldDrag.setAttribute('aria-pressed', isHoldDragLatched ? 'true' : 'false');
+    }
   }
 
   if (btnTrackpadHoldDrag) {
     btnTrackpadHoldDrag.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      triggerHaptic(16);
       setHoldDragLatch(!isHoldDragLatched);
+      triggerHaptic(16);
     });
   }
 
   if (btnTrackpadLeftClick) {
-    let clickDownTs = 0;
-    let clickHolding = false;
+    let clickPointerId = null;
 
     btnTrackpadLeftClick.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (clickPointerId !== null) return;
+      clickPointerId = e.pointerId;
       try {
         btnTrackpadLeftClick.setPointerCapture(e.pointerId);
       } catch (_err) {}
-      clickDownTs = performance.now();
-      clickHolding = true;
-      triggerHaptic(15);
-      btnTrackpadLeftClick.classList.add('is-pressed');
+      // Bug #4 fix: send leftDown on press and leftUp on release (leftUp dispatches pointerup + mouseup + click).
+      // Do NOT send an extra leftClick on pointerup, which caused double-clicks.
       transport.sendInput({ type: 'mouseAction', action: 'leftDown' });
+      btnTrackpadLeftClick.classList.add('is-pressed');
+      triggerHaptic(15);
     });
 
-    const releaseLeftClick = () => {
-      if (!clickHolding) return;
-      clickHolding = false;
-      btnTrackpadLeftClick.classList.remove('is-pressed');
-      const elapsed = performance.now() - clickDownTs;
+    const releaseLeftClick = (e) => {
+      if (clickPointerId === null) return;
+      if (e && typeof e.pointerId === 'number' && e.pointerId !== clickPointerId) return;
+      clickPointerId = null;
       transport.sendInput({ type: 'mouseAction', action: 'leftUp' });
-      if (elapsed < 240) {
-        transport.sendInput({ type: 'mouseAction', action: 'leftClick' });
-      }
+      btnTrackpadLeftClick.classList.remove('is-pressed');
     };
 
     btnTrackpadLeftClick.addEventListener('pointerup', releaseLeftClick);
@@ -2077,9 +2181,9 @@
   if (btnTrackpadEsc) {
     btnTrackpadEsc.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      transport.sendInput({ type: 'key', key: 'Escape' });
       triggerHaptic(14);
       flashButtonPress(btnTrackpadEsc, 130);
-      transport.sendInput({ type: 'key', key: 'Escape' });
     });
   }
 
@@ -2270,6 +2374,7 @@
       node.style.top = `${cfg.yPct.toFixed(1)}%`;
       node.style.right = 'auto';
       node.style.bottom = 'auto';
+      node.style.transformOrigin = 'top left';
       node.style.transform = `scale(${(cfg.scale / 100).toFixed(2)})`;
       node.style.opacity = String((cfg.opacity / 100).toFixed(2));
     });
@@ -2290,6 +2395,7 @@
 
       itemEl.style.left = `${cfg.xPct.toFixed(1)}%`;
       itemEl.style.top = `${cfg.yPct.toFixed(1)}%`;
+      itemEl.style.transformOrigin = 'top left';
       itemEl.style.transform = `scale(${(cfg.scale / 100).toFixed(2)})`;
       itemEl.style.opacity = String((cfg.opacity / 100).toFixed(2));
 
@@ -2340,11 +2446,16 @@
         const canvasRect = hudEditorCanvas.getBoundingClientRect();
         if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
 
+        // Bug #9 fix: use scaled getBoundingClientRect() dimensions for clamping
+        const itemRect = itemEl.getBoundingClientRect();
+        const scaledWidth = itemRect.width || itemEl.offsetWidth;
+        const scaledHeight = itemRect.height || itemEl.offsetHeight;
+
         const rawLeftPx = e.clientX - canvasRect.left - dragOffsetX;
         const rawTopPx = e.clientY - canvasRect.top - dragOffsetY;
 
-        const maxLeftPx = Math.max(10, canvasRect.width - itemEl.offsetWidth);
-        const maxTopPx = Math.max(10, canvasRect.height - itemEl.offsetHeight);
+        const maxLeftPx = Math.max(4, canvasRect.width - scaledWidth - 4);
+        const maxTopPx = Math.max(4, canvasRect.height - scaledHeight - 4);
 
         const clampedLeftPx = Math.max(4, Math.min(maxLeftPx, rawLeftPx));
         const clampedTopPx = Math.max(4, Math.min(maxTopPx, rawTopPx));
@@ -2777,7 +2888,8 @@
         return;
       }
       tryLockLandscapeOrientation();
-      transport.connectToRoom(code);
+      // Bug #2 fix: call transport.joinRoom(code)
+      transport.joinRoom(code);
     });
   }
 
@@ -2920,6 +3032,8 @@
   window.addEventListener('resize', resizeAllCanvases);
   setTimeout(resizeAllCanvases, 50);
 
-  // Boot Transport
-  transport.init();
+  // Bug #1 fix: ControllerTransport initializes in constructor; only call init() if defined
+  if (typeof transport.init === 'function') {
+    transport.init();
+  }
 })();

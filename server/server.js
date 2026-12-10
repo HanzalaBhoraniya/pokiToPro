@@ -167,6 +167,10 @@ io.on('connection', (socket) => {
         const oldHostSocket = io.sockets.sockets.get(existing.hostSocketId);
         if (oldHostSocket) {
           oldHostSocket.leave(`room:${requestedCode}`);
+          oldHostSocket.emit('room:error', {
+            ok: false,
+            error: 'Room reclaimed by a newer host session.'
+          });
         }
         socketToRoom.delete(existing.hostSocketId);
       }
@@ -259,11 +263,17 @@ io.on('connection', (socket) => {
     }
 
     let room = rooms.get(code);
-    if (room && room.cleanupTimer) {
-      clearTimeout(room.cleanupTimer);
-      room.cleanupTimer = null;
-    }
     if (!room) {
+      if (!payload || !payload.silentReconnect) {
+        const notFoundResp = {
+          ok: false,
+          error: 'Room not found. Check the 4-letter code on your TV.'
+        };
+        socket.emit('room:error', notFoundResp);
+        if (typeof ack === 'function') ack(notFoundResp);
+        return;
+      }
+
       room = {
         code,
         hostSocketId: null,
@@ -277,6 +287,25 @@ io.on('connection', (socket) => {
         cleanupTimer: null
       };
       rooms.set(code, room);
+    }
+
+    // If the room has no active host, ensure a 60s cleanup timer is armed so headless rooms never leak
+    if (!room.hostSocketId) {
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+      }
+      room.cleanupTimer = setTimeout(() => {
+        const current = rooms.get(code);
+        if (current && !current.hostSocketId) {
+          if (current.controllerSocketId) {
+            socketToRoom.delete(current.controllerSocketId);
+          }
+          rooms.delete(code);
+        }
+      }, 60000);
+    } else if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
     }
 
     // Leave any previous room this controller was in

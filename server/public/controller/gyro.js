@@ -31,16 +31,27 @@
       // 3-Lane Stepping State (-1 = Left, 0 = Center, +1 = Right)
       this.currentLane = 0;
       this.suppressLaneUntil = 0;
+      this._laneStepTimer = null;
 
       // FPS Claw Gyro Aim Assist State
       this.gyroAimEnabled = true;
       this.gyroAimSensitivity = 0.45;
-      this._lastAimYaw = null;
-      this._lastAimPitch = null;
+      this._lastAlpha = null;
+      this._lastBeta = null;
+      this._lastGamma = null;
+      this._lastMotionTs = 0;
       this._aimAccumX = 0;
       this._aimAccumY = 0;
 
       this._boundHandleOrientation = this._handleOrientation.bind(this);
+      this._boundHandleMotion = this._handleMotion.bind(this);
+    }
+
+    _clearLaneStepTimer() {
+      if (this._laneStepTimer !== null) {
+        clearTimeout(this._laneStepTimer);
+        this._laneStepTimer = null;
+      }
     }
 
     _clampTriggerAngle(deg) {
@@ -60,6 +71,7 @@
     configure(gameConfig = {}) {
       const cType = String(gameConfig.controllerType || '').toLowerCase();
       this.isRacerProfile = cType === 'gyro-racer';
+      this._clearLaneStepTimer();
 
       if (cType === 'fps-claw' || gameConfig.mode === 'fps-aim') {
         this.mode = 'fps-aim';
@@ -68,8 +80,10 @@
         const sens = Number(gameConfig.gyroAimSensitivity);
         this.gyroAimSensitivity =
           Number.isFinite(sens) && sens > 0 ? Math.max(0.1, Math.min(2.5, sens)) : 0.45;
-        this._lastAimYaw = null;
-        this._lastAimPitch = null;
+        this._lastAlpha = null;
+        this._lastBeta = null;
+        this._lastGamma = null;
+        this._lastMotionTs = 0;
         this._aimAccumX = 0;
         this._aimAccumY = 0;
       } else if (gameConfig.mode === 'portrait-lanes' || cType === 'tilt-swipe') {
@@ -110,8 +124,10 @@
       if (typeof sensitivity === 'number' && Number.isFinite(sensitivity)) {
         this.gyroAimSensitivity = Math.max(0.1, Math.min(2.5, sensitivity));
       }
-      this._lastAimYaw = null;
-      this._lastAimPitch = null;
+      this._lastAlpha = null;
+      this._lastBeta = null;
+      this._lastGamma = null;
+      this._lastMotionTs = 0;
     }
 
     setTriggerAngle(deg) {
@@ -129,6 +145,7 @@
      * and calibrates the current phone roll angle as the new 0° neutral center.
      */
     resetLaneCenter() {
+      this._clearLaneStepTimer();
       this.currentLane = 0;
       this.laneNeutralOffsetDeg = this.rawTiltDeg || 0;
       if (this.mode === 'portrait-lanes') {
@@ -142,6 +159,7 @@
      * Temporarily suppresses 3-lane tilt transitions (e.g. for 400ms after a manual tap/swipe)
      */
     suppressLaneSteps(durationMs = 400) {
+      this._clearLaneStepTimer();
       const ms = Math.max(0, Number(durationMs) || 400);
       this.suppressLaneUntil = performance.now() + ms;
     }
@@ -159,6 +177,14 @@
       }
       try {
         const state = await window.DeviceOrientationEvent.requestPermission();
+        if (
+          typeof window.DeviceMotionEvent !== 'undefined' &&
+          typeof window.DeviceMotionEvent.requestPermission === 'function'
+        ) {
+          try {
+            await window.DeviceMotionEvent.requestPermission();
+          } catch (_e) {}
+        }
         return state === 'granted';
       } catch (_err) {
         return false;
@@ -168,24 +194,31 @@
     start() {
       if (this.enabled) return;
       this.enabled = true;
-      this._lastAimYaw = null;
-      this._lastAimPitch = null;
+      this._lastAlpha = null;
+      this._lastBeta = null;
+      this._lastGamma = null;
+      this._lastMotionTs = 0;
       window.addEventListener('deviceorientation', this._boundHandleOrientation, true);
+      window.addEventListener('devicemotion', this._boundHandleMotion, true);
       this._emitVisualUpdate();
     }
 
     stop() {
       if (!this.enabled) return;
       this.enabled = false;
+      this._clearLaneStepTimer();
       window.removeEventListener('deviceorientation', this._boundHandleOrientation, true);
+      window.removeEventListener('devicemotion', this._boundHandleMotion, true);
       if (this.mode === 'landscape-wheel') {
         this._releaseActiveSteer();
       } else {
         this.activeSteerDir = null;
       }
       this.calibratedDeg = 0;
-      this._lastAimYaw = null;
-      this._lastAimPitch = null;
+      this._lastAlpha = null;
+      this._lastBeta = null;
+      this._lastGamma = null;
+      this._lastMotionTs = 0;
       this._emitVisualUpdate();
     }
 
@@ -229,12 +262,43 @@
       if (angle === -90 || angle === 270) {
         return -beta;
       }
-      // If browser hasn't reported screen.orientation.angle on iOS Safari in landscape,
-      // check viewport aspect ratio: when landscape, beta is horizontal roll
       if (window.innerWidth > window.innerHeight) {
         return beta;
       }
       return gamma;
+    }
+
+    /**
+     * Bug #25 fix: Use body-frame angular velocity from devicemotion (rotationRate)
+     * whenever available so FPS Gyro Aim has zero Euler gimbal lock and zero axis cross-coupling.
+     */
+    _handleMotion(event) {
+      if (!this.enabled || this.mode !== 'fps-aim' || !this.gyroAimEnabled) return;
+      const rot = event && event.rotationRate;
+      if (!rot || (rot.alpha === null && rot.beta === null && rot.gamma === null)) return;
+
+      const now = performance.now();
+      const dtSec =
+        this._lastMotionTs > 0 ? Math.min(0.05, Math.max(0.002, (now - this._lastMotionTs) / 1000)) : 0.016;
+      this._lastMotionTs = now;
+      this.hasSensorEvents = true;
+
+      const angle = this._getScreenAngle();
+      const sign = angle === -90 || angle === 270 ? -1 : 1;
+
+      // In landscape:
+      // - rot.beta (deg/s around device short axis) is pure horizontal camera yaw
+      // - rot.gamma (deg/s around device long axis) is pure vertical camera pitch
+      const yawRate = -sign * (Number(rot.beta) || 0);
+      const pitchRate = -sign * (Number(rot.gamma) || 0);
+
+      let dYaw = yawRate * dtSec;
+      let dPitch = pitchRate * dtSec;
+
+      if (Math.abs(dYaw) < 0.04) dYaw = 0;
+      if (Math.abs(dPitch) < 0.04) dPitch = 0;
+
+      this._emitAccumulatedAimDelta(dYaw, dPitch);
     }
 
     _handleOrientation(event) {
@@ -245,7 +309,10 @@
 
       if (this.mode === 'fps-aim') {
         if (!this.gyroAimEnabled) return;
-        this._processFpsGyroAim(event);
+        // Only use orientation fallback if devicemotion rotationRate is not active
+        if (performance.now() - this._lastMotionTs > 150) {
+          this._processFpsGyroAimFallback(event);
+        }
         return;
       }
 
@@ -259,35 +326,7 @@
       return ((((n + 180) % 360) + 360) % 360) - 180;
     }
 
-    _processFpsGyroAim(event) {
-      const angle = this._getScreenAngle();
-      const alpha = Number(event.alpha) || 0;
-      const beta = Number(event.beta) || 0;
-      const gamma = Number(event.gamma) || 0;
-
-      // In landscape, yaw (horizontal camera turn) tracks alpha + beta roll,
-      // and pitch (vertical camera look) tracks gamma tilt.
-      const sign = angle === -90 || angle === 270 ? -1 : 1;
-      const yaw = -alpha + sign * beta * 0.65;
-      const pitch = sign * gamma;
-
-      if (this._lastAimYaw === null || this._lastAimPitch === null) {
-        this._lastAimYaw = yaw;
-        this._lastAimPitch = pitch;
-        return;
-      }
-
-      let dYaw = this._normalizeAngle180(yaw - this._lastAimYaw);
-      let dPitch = this._normalizeAngle180(pitch - this._lastAimPitch);
-      this._lastAimYaw = yaw;
-      this._lastAimPitch = pitch;
-
-      // Ignore sudden sensor wrap spikes (> 25° in a single frame) or micro-noise (< 0.08°)
-      if (Math.abs(dYaw) > 25) dYaw = 0;
-      if (Math.abs(dPitch) > 25) dPitch = 0;
-      if (Math.abs(dYaw) < 0.08) dYaw = 0;
-      if (Math.abs(dPitch) < 0.08) dPitch = 0;
-
+    _emitAccumulatedAimDelta(dYaw, dPitch) {
       const scale = this.gyroAimSensitivity * 11;
       this._aimAccumX += dYaw * scale;
       this._aimAccumY += dPitch * scale;
@@ -302,6 +341,44 @@
           dy: Math.max(-127, Math.min(127, intDy))
         });
       }
+    }
+
+    _processFpsGyroAimFallback(event) {
+      const angle = this._getScreenAngle();
+      const alpha = Number(event.alpha) || 0;
+      const beta = Number(event.beta) || 0;
+      const gamma = Number(event.gamma) || 0;
+
+      if (this._lastAlpha === null || this._lastBeta === null || this._lastGamma === null) {
+        this._lastAlpha = alpha;
+        this._lastBeta = beta;
+        this._lastGamma = gamma;
+        return;
+      }
+
+      // Compute individual axis deltas FIRST before projecting (never sum raw Euler angles first!)
+      let dAlpha = this._normalizeAngle180(alpha - this._lastAlpha);
+      let dBeta = this._normalizeAngle180(beta - this._lastBeta);
+      let dGamma = this._normalizeAngle180(gamma - this._lastGamma);
+
+      this._lastAlpha = alpha;
+      this._lastBeta = beta;
+      this._lastGamma = gamma;
+
+      if (Math.abs(dAlpha) > 25) dAlpha = 0;
+      if (Math.abs(dBeta) > 25) dBeta = 0;
+      if (Math.abs(dGamma) > 25) dGamma = 0;
+
+      const sign = angle === -90 || angle === 270 ? -1 : 1;
+      const cosPitch = Math.cos((Math.max(-75, Math.min(75, gamma)) * Math.PI) / 180);
+
+      let dYaw = -dAlpha * cosPitch + sign * dBeta * 0.45;
+      let dPitch = sign * dGamma;
+
+      if (Math.abs(dYaw) < 0.08) dYaw = 0;
+      if (Math.abs(dPitch) < 0.08) dPitch = 0;
+
+      this._emitAccumulatedAimDelta(dYaw, dPitch);
     }
 
     _processTilt(rawDeg) {
@@ -321,16 +398,35 @@
           targetLane = 1;
         }
 
+        // Bug #26 fix: Never emit two back-to-back lane-step keystrokes in the same millisecond.
+        // Step one lane immediately, and if jumping across two lanes (-1 <-> +1), stagger the second
+        // key pulse by 65ms so the game loop registers both lane transitions cleanly.
         if (targetLane !== this.currentLane && performance.now() >= this.suppressLaneUntil) {
-          while (this.currentLane !== targetLane) {
-            if (targetLane > this.currentLane) {
+          this._clearLaneStepTimer();
+          const stepOnceToward = (desiredLane) => {
+            if (!this.enabled || this.mode !== 'portrait-lanes') return;
+            if (this.currentLane === desiredLane) return;
+            if (desiredLane > this.currentLane) {
               this.currentLane += 1;
               this.onSendKey({ type: 'key', key: this.rightKey });
             } else {
               this.currentLane -= 1;
               this.onSendKey({ type: 'key', key: this.leftKey });
             }
-          }
+            this.activeSteerDir =
+              this.currentLane === -1 ? 'LEFT' : this.currentLane === 1 ? 'RIGHT' : null;
+            this._emitVisualUpdate();
+
+            if (this.currentLane !== desiredLane) {
+              this._laneStepTimer = setTimeout(() => {
+                this._laneStepTimer = null;
+                stepOnceToward(desiredLane);
+              }, 65);
+            }
+          };
+
+          stepOnceToward(targetLane);
+          return;
         }
 
         this.activeSteerDir =

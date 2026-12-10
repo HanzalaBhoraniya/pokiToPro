@@ -10,6 +10,7 @@
     "activeTab"
   ],
   "host_permissions": [
+    "<all_urls>",
     "https://poki.com/*",
     "https://*.poki.com/*",
     "https://*.poki-cdn.com/*",
@@ -43,11 +44,7 @@
     },
     {
       "matches": [
-        "https://poki.com/*",
-        "https://*.poki.com/*",
-        "https://*.poki-cdn.com/*",
-        "https://*.poki-gdn.com/*",
-        "https://*.poki.io/*"
+        "<all_urls>"
       ],
       "run_at": "document_start",
       "all_frames": true,

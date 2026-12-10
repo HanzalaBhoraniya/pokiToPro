@@ -10,6 +10,15 @@
  * - Dispatches calibrated PointerEvent & MouseEvent tap sequences via document.elementFromPoint
  */
 (function () {
+  // When matched via <all_urls>, only run in top-level frames on poki.* domains,
+  // while remaining active inside all embedded child iframes (window !== window.top)
+  if (
+    window === window.top &&
+    !/poki\.(com|io|gdn|cdn)/i.test(window.location.hostname || '')
+  ) {
+    return;
+  }
+
   const KEY_MAP = {
     ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38, which: 38 },
     ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40 },
@@ -60,7 +69,7 @@
   // is deduplicated without ever dropping two distinct packets emitted in the same millisecond
   const processedPacketSignatures = new Set();
   const signatureQueue = [];
-  const MAX_SIGNATURE_CACHE = 64;
+  const MAX_SIGNATURE_CACHE = 512;
 
   function isDuplicatePacket(packet) {
     // Only deduplicate packets that carry an explicit seq or timestamp
@@ -141,13 +150,14 @@
 
     for (const c of canvases) {
       const rect = c.getBoundingClientRect();
+      if (rect.width < 100 || rect.height < 100) continue;
       const area = rect.width * rect.height;
       if (area > maxArea) {
         maxArea = area;
         bestCanvas = c;
       }
     }
-    return maxArea >= 1000 ? bestCanvas : canvases[0] || null;
+    return maxArea >= 10000 ? bestCanvas : null;
   }
 
   function focusGameCanvas(canvas) {
@@ -250,7 +260,7 @@
       if (!heldKeys.has(rawKey)) {
         fireKeyEventOnPrimaryTarget('keyup', rawKey);
       }
-    }, 55);
+    }, 32);
   }
 
   /**
@@ -323,7 +333,7 @@
         'pointer-events: none',
         'z-index: 2147483647',
         'opacity: 0',
-        'transition: opacity 0.18s ease, transform 0.06s ease-out',
+        'transition: opacity 0.18s ease',
         'will-change: transform, opacity',
         'filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.75)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85))'
       ].join(';');
@@ -718,15 +728,8 @@
         );
         upTarget.dispatchEvent(new MouseEvent('mouseup', upInit));
         upTarget.dispatchEvent(new MouseEvent('click', upInit));
-      }, 45);
+      }, 32);
     } catch (_e) {}
-
-    // Also fire Space and Enter pulses so games that start or retry on Spacebar or Enter
-    // respond immediately even if their Play button is off-center.
-    dispatchSyntheticKeyPulse('Space');
-    setTimeout(() => {
-      dispatchSyntheticKeyPulse('Enter');
-    }, 60);
   }
 
   // 2500ms stale-packet guard (protects against multi-second tab suspension backlogs
