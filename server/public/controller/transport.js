@@ -18,7 +18,7 @@
   const PING_INTERVAL_LOBBY_MS = 1500;
   const PING_INTERVAL_PLAYING_MS = 100;
   const RELAY_MIN_PING_INTERVAL_MS = 1500;
-  const MAX_BUFFERED_AMOUNT_BYTES = 64;
+  const MAX_BUFFERED_AMOUNT_BYTES = 16384;
   const RTT_WINDOW_SIZE = 7;
 
   // Binary Wire Protocol Opcodes
@@ -542,12 +542,22 @@
 
     _handleDataChannelMessage(raw) {
       try {
+        if (typeof Blob !== 'undefined' && raw instanceof Blob) {
+          raw
+            .arrayBuffer()
+            .then((buf) => this._handleDataChannelMessage(buf))
+            .catch(() => {});
+          return;
+        }
+
         // 1. Fast-Path Binary Frame (ArrayBuffer or Uint8Array)
-        if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
-          const bytes =
-            raw instanceof ArrayBuffer
-              ? new Uint8Array(raw)
-              : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+        const isArrayBuf =
+          raw instanceof ArrayBuffer ||
+          Object.prototype.toString.call(raw) === '[object ArrayBuffer]';
+        if (isArrayBuf || ArrayBuffer.isView(raw)) {
+          const bytes = isArrayBuf
+            ? new Uint8Array(raw)
+            : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
           if (bytes.length === 0) return;
 
           const opcode = bytes[0];
@@ -621,50 +631,67 @@
     }
 
     /**
-     * Encodes a controller input packet into a 1–3 byte Uint8Array binary frame:
-     * - 0x10 Key Pulse: [0x10, keyId]
-     * - 0x11 Key Down:  [0x11, keyId]
-     * - 0x12 Key Up:    [0x12, keyId]
-     * - 0x13 ReleaseAll:[0x13]
-     * - 0x14 StartTap:  [0x14, round(x*255), round(y*255)]
-     * - 0x15 LobbyNav:  [0x15, navId]
-     * - 0x16 Command:   [0x16, cmdId, argByte]
+     * Encodes a controller input packet into a compact Uint8Array binary frame
+     * with a trailing seqByte (seq & 0xff) for O(1) dual-path deduplication on the PC host:
+     * - 0x10 Key Pulse: [0x10, keyId, seqByte]
+     * - 0x11 Key Down:  [0x11, keyId, seqByte]
+     * - 0x12 Key Up:    [0x12, keyId, seqByte]
+     * - 0x13 ReleaseAll:[0x13, seqByte]
+     * - 0x14 StartTap:  [0x14, round(x*255), round(y*255), seqByte]
+     * - 0x15 LobbyNav:  [0x15, navId, seqByte]
+     * - 0x16 Command:   [0x16, cmdId, argByte, seqByte]
      */
     _encodeBinaryInput(packet) {
       const type = packet.type;
+      const seqByte = (Number(packet.seq) || 0) & 0xff;
       if (type === 'key') {
         const keyId = KEY_TO_ID[packet.key];
         if (!keyId) return null;
-        return { frame: new Uint8Array([OP_KEY_PULSE, keyId]), bypassBackpressure: false };
+        return {
+          frame: new Uint8Array([OP_KEY_PULSE, keyId, seqByte]),
+          bypassBackpressure: false
+        };
       }
       if (type === 'keyDown') {
         const keyId = KEY_TO_ID[packet.key];
         if (!keyId) return null;
-        return { frame: new Uint8Array([OP_KEY_DOWN, keyId]), bypassBackpressure: false };
+        return {
+          frame: new Uint8Array([OP_KEY_DOWN, keyId, seqByte]),
+          bypassBackpressure: false
+        };
       }
       if (type === 'keyUp') {
         const keyId = KEY_TO_ID[packet.key];
         if (!keyId) return null;
         // Always allow keyUp through backpressure so keys never stick
-        return { frame: new Uint8Array([OP_KEY_UP, keyId]), bypassBackpressure: true };
+        return {
+          frame: new Uint8Array([OP_KEY_UP, keyId, seqByte]),
+          bypassBackpressure: true
+        };
       }
       if (type === 'releaseAll') {
         // Always allow releaseAll through backpressure so keys never stick
-        return { frame: new Uint8Array([OP_RELEASE_ALL]), bypassBackpressure: true };
+        return {
+          frame: new Uint8Array([OP_RELEASE_ALL, seqByte]),
+          bypassBackpressure: true
+        };
       }
       if (type === 'startTap') {
         const st = packet.startTap || { x: 0.50, y: 0.75 };
         const xByte = Math.max(0, Math.min(255, Math.round((Number(st.x) || 0.5) * 255)));
         const yByte = Math.max(0, Math.min(255, Math.round((Number(st.y) || 0.75) * 255)));
         return {
-          frame: new Uint8Array([OP_START_TAP, xByte, yByte]),
+          frame: new Uint8Array([OP_START_TAP, xByte, yByte, seqByte]),
           bypassBackpressure: false
         };
       }
       if (type === 'nav') {
         const navId = NAV_TO_ID[String(packet.action || '').toUpperCase()];
         if (!navId) return null;
-        return { frame: new Uint8Array([OP_LOBBY_NAV, navId]), bypassBackpressure: true };
+        return {
+          frame: new Uint8Array([OP_LOBBY_NAV, navId, seqByte]),
+          bypassBackpressure: true
+        };
       }
       if (type === 'command') {
         const cmdId = CMD_TO_ID[String(packet.action || '').toUpperCase()];
@@ -672,7 +699,7 @@
         const argByte =
           typeof packet.muted === 'boolean' ? (packet.muted ? 1 : 0) : 255;
         return {
-          frame: new Uint8Array([OP_COMMAND, cmdId, argByte]),
+          frame: new Uint8Array([OP_COMMAND, cmdId, argByte, seqByte]),
           bypassBackpressure: true
         };
       }
@@ -680,16 +707,18 @@
     }
 
     /**
-     * Sends a controller input packet over the 2-byte binary WebRTC DataChannel fast lane
-     * (with a 64-byte radio backpressure guard on non-release impulses), or falls back
-     * seamlessly to Socket.IO relay:input when the DataChannel is not open.
+     * Sends a controller input packet over the binary WebRTC DataChannel fast lane
+     * AND simultaneously relays over Socket.IO (sharing the same seqByte so the PC host
+     * executes whichever copy arrives first in 0–3ms and deduplicates the second copy in O(1)).
      */
     sendInput(packet) {
       const seq = ++this.seqCounter;
+      const seqByte = seq & 0xff;
 
       const compactPacket = {
         type: packet.type,
-        seq
+        seq,
+        seqByte
       };
       if (packet.key !== undefined) compactPacket.key = packet.key;
       if (packet.action !== undefined) compactPacket.action = packet.action;
@@ -700,6 +729,9 @@
         return { sent: true, transport: 'demo', packet: compactPacket };
       }
 
+      let sentOverP2P = false;
+      let p2pTransport = 'p2p-binary';
+
       if (this.dataChannel && this.dataChannel.readyState === 'open') {
         const encoded = this._encodeBinaryInput(compactPacket);
         if (encoded) {
@@ -708,48 +740,35 @@
             encoded.bypassBackpressure
           );
           if (res.ok) {
-            // For critical control commands (HOME, PAUSE, MUTE) and Lobby navigation (UP, DOWN, LEFT, RIGHT, OK),
-            // also send via Socket.IO relay as redundant belt-and-suspenders delivery (deduplicated on the PC host).
-            if (
-              (compactPacket.type === 'command' || compactPacket.type === 'nav') &&
-              this.socket &&
-              this.socket.connected &&
-              this.isPaired &&
-              this.roomCode
-            ) {
-              this.socket.emit('relay:input', {
-                ...compactPacket,
-                roomCode: this.roomCode,
-                ts: Date.now()
-              });
-            }
-            return { sent: true, transport: 'p2p-binary', packet: compactPacket };
-          }
-          if (res.reason === 'backpressure') {
-            // Drop stale non-release impulse immediately when wireless radio buffer > 64B
-            return {
-              sent: false,
-              dropped: 'backpressure',
-              transport: 'p2p-binary',
-              packet: compactPacket
-            };
+            sentOverP2P = true;
           }
         } else if (this._sendJsonDataChannel(compactPacket)) {
-          return { sent: true, transport: 'p2p', packet: compactPacket };
+          sentOverP2P = true;
+          p2pTransport = 'p2p';
         }
       }
 
+      // Always emit over Socket.IO relay when connected as redundant zero-drop delivery
+      // (both P2P binary and Socket.IO relay share seqByte, so the PC executes whichever
+      // arrives first and deduplicates the second copy in O(1)).
+      let sentOverRelay = false;
       if (this.socket && this.socket.connected && this.isPaired && this.roomCode) {
-        const relayPacket = {
+        this.socket.emit('relay:input', {
           ...compactPacket,
           roomCode: this.roomCode,
           ts: Date.now()
-        };
-        this.socket.emit('relay:input', relayPacket);
-        if (this.transportMode === 'connecting') {
+        });
+        sentOverRelay = true;
+        if (!sentOverP2P && this.transportMode === 'connecting') {
           this._setTransportMode('relay', this.rttMs);
         }
-        return { sent: true, transport: 'relay', packet: relayPacket };
+      }
+
+      if (sentOverP2P) {
+        return { sent: true, transport: p2pTransport, packet: compactPacket };
+      }
+      if (sentOverRelay) {
+        return { sent: true, transport: 'relay', packet: compactPacket };
       }
 
       return { sent: false, transport: 'offline', packet: compactPacket };

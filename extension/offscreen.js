@@ -440,6 +440,9 @@
         transportMode = 'relay';
         broadcastTelemetry(false);
       }
+      if (typeof packet.seqByte !== 'number' && typeof packet.seq === 'number') {
+        packet.seqByte = packet.seq & 0xff;
+      }
       packet.pcRecvTs = pcRecvTs;
       forwardInputToBackground(packet);
     });
@@ -603,12 +606,22 @@
       notifyControllerConnectionChanged(true);
     }
     try {
+      if (typeof Blob !== 'undefined' && raw instanceof Blob) {
+        raw
+          .arrayBuffer()
+          .then((buf) => handleDataChannelMessage(buf))
+          .catch(() => {});
+        return;
+      }
+
       // 1. Fast-Path Binary Frame (ArrayBuffer or TypedArray)
-      if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
-        const bytes =
-          raw instanceof ArrayBuffer
-            ? new Uint8Array(raw)
-            : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      const isArrayBuf =
+        raw instanceof ArrayBuffer ||
+        Object.prototype.toString.call(raw) === '[object ArrayBuffer]';
+      if (isArrayBuf || ArrayBuffer.isView(raw)) {
+        const bytes = isArrayBuf
+          ? new Uint8Array(raw)
+          : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
         if (bytes.length === 0) return;
 
         const opcode = bytes[0];
@@ -635,7 +648,7 @@
           return;
         }
 
-        // 0x10 Key Pulse (2 bytes)
+        // 0x10 Key Pulse (2 or 3 bytes: [0x10, keyId, seqByte?])
         if (opcode === OP_KEY_PULSE && bytes.length >= 2) {
           const key = ID_TO_KEY[bytes[1]];
           if (key) {
@@ -643,13 +656,14 @@
               type: 'key',
               key,
               seq: ++offscreenSeqCounter,
+              seqByte: bytes.length >= 3 ? bytes[2] : undefined,
               pcRecvTs
             });
           }
           return;
         }
 
-        // 0x11 Key Down (2 bytes)
+        // 0x11 Key Down (2 or 3 bytes: [0x11, keyId, seqByte?])
         if (opcode === OP_KEY_DOWN && bytes.length >= 2) {
           const key = ID_TO_KEY[bytes[1]];
           if (key) {
@@ -657,13 +671,14 @@
               type: 'keyDown',
               key,
               seq: ++offscreenSeqCounter,
+              seqByte: bytes.length >= 3 ? bytes[2] : undefined,
               pcRecvTs
             });
           }
           return;
         }
 
-        // 0x12 Key Up (2 bytes)
+        // 0x12 Key Up (2 or 3 bytes: [0x12, keyId, seqByte?])
         if (opcode === OP_KEY_UP && bytes.length >= 2) {
           const key = ID_TO_KEY[bytes[1]];
           if (key) {
@@ -671,23 +686,25 @@
               type: 'keyUp',
               key,
               seq: ++offscreenSeqCounter,
+              seqByte: bytes.length >= 3 ? bytes[2] : undefined,
               pcRecvTs
             });
           }
           return;
         }
 
-        // 0x13 Release All (1 byte)
+        // 0x13 Release All (1 or 2 bytes: [0x13, seqByte?])
         if (opcode === OP_RELEASE_ALL) {
           forwardInputToBackground({
             type: 'releaseAll',
             seq: ++offscreenSeqCounter,
+            seqByte: bytes.length >= 2 ? bytes[1] : undefined,
             pcRecvTs
           });
           return;
         }
 
-        // 0x14 Start Tap (3 bytes)
+        // 0x14 Start Tap (3 or 4 bytes: [0x14, xByte, yByte, seqByte?])
         if (opcode === OP_START_TAP && bytes.length >= 3) {
           forwardInputToBackground({
             type: 'startTap',
@@ -696,12 +713,13 @@
               y: bytes[2] / 255
             },
             seq: ++offscreenSeqCounter,
+            seqByte: bytes.length >= 4 ? bytes[3] : undefined,
             pcRecvTs
           });
           return;
         }
 
-        // 0x15 Lobby Nav (2 bytes)
+        // 0x15 Lobby Nav (2 or 3 bytes: [0x15, navId, seqByte?])
         if (opcode === OP_LOBBY_NAV && bytes.length >= 2) {
           const action = ID_TO_NAV[bytes[1]];
           if (action) {
@@ -709,13 +727,14 @@
               type: 'nav',
               action,
               seq: ++offscreenSeqCounter,
+              seqByte: bytes.length >= 3 ? bytes[2] : undefined,
               pcRecvTs
             });
           }
           return;
         }
 
-        // 0x16 Command (3 bytes)
+        // 0x16 Command (3 or 4 bytes: [0x16, cmdId, argByte, seqByte?])
         if (opcode === OP_COMMAND && bytes.length >= 3) {
           const action = ID_TO_CMD[bytes[1]];
           if (action) {
@@ -723,6 +742,7 @@
               type: 'command',
               action,
               seq: ++offscreenSeqCounter,
+              seqByte: bytes.length >= 4 ? bytes[3] : undefined,
               pcRecvTs
             };
             if (bytes[2] === 0 || bytes[2] === 1) {

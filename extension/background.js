@@ -800,6 +800,30 @@ let lastCommandAction = '';
 let lastCommandTs = 0;
 let lastNavAction = '';
 let lastNavTs = 0;
+const recentInputSeqTimestamps = new Map();
+
+function isDuplicateDualPathInput(packet, nowTs) {
+  const sb =
+    typeof packet.seqByte === 'number'
+      ? packet.seqByte
+      : typeof packet.seq === 'number'
+        ? packet.seq & 0xff
+        : null;
+  if (sb === null) return false;
+  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}`;
+  const prevTs = recentInputSeqTimestamps.get(keySig);
+  if (typeof prevTs === 'number' && nowTs - prevTs < 450) {
+    return true;
+  }
+  recentInputSeqTimestamps.set(keySig, nowTs);
+  if (recentInputSeqTimestamps.size > 128) {
+    const firstKey = recentInputSeqTimestamps.keys().next().value;
+    if (firstKey !== undefined) {
+      recentInputSeqTimestamps.delete(firstKey);
+    }
+  }
+  return false;
+}
 
 async function handleControllerInputPacket(packet) {
   await initReadyPromise;
@@ -923,10 +947,16 @@ async function handleControllerInputPacket(packet) {
     packet.type === 'releaseAll' ||
     packet.type === 'startTap'
   ) {
+    const nowInGameTs = Date.now();
+    if (isDuplicateDualPathInput(packet, nowInGameTs)) {
+      return;
+    }
+    const canonicalSeq = ++bgSeqCounter;
     const enrichedPacket = {
       ...packet,
-      seq: packet.seq || ++bgSeqCounter,
-      pcRecvTs: typeof packet.pcRecvTs === 'number' ? packet.pcRecvTs : Date.now(),
+      seq: canonicalSeq,
+      ts: nowInGameTs,
+      pcRecvTs: nowInGameTs,
       startTap:
         packet.startTap ||
         hostSessionState.game?.startTap || { x: 0.50, y: 0.75 }

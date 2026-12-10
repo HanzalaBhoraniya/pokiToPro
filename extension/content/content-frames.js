@@ -75,6 +75,28 @@
   }
 
   /**
+   * Finds the largest visible child <iframe> (the actual game container frame),
+   * avoiding 0x0 or 1x1 hidden tracking/analytics/consent iframes so we never steal focus from the game.
+   */
+  function getPrimaryChildIframe(frames) {
+    if (!frames || frames.length === 0) return null;
+    let bestFrame = null;
+    let maxArea = 0;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      try {
+        const rect = f.getBoundingClientRect();
+        const area = rect.width * rect.height;
+        if (rect.width >= 150 && rect.height >= 150 && area > maxArea) {
+          maxArea = area;
+          bestFrame = f;
+        }
+      } catch (_e) {}
+    }
+    return bestFrame;
+  }
+
+  /**
    * Finds the largest visible <canvas> in this frame (including inside open Shadow DOMs).
    */
   function getPrimaryGameCanvas(root = document) {
@@ -142,15 +164,19 @@
   function fireKeyEventOnPrimaryTarget(eventType, rawKey) {
     const canvas = getPrimaryGameCanvas();
     const childFrames = getAllChildIframes();
+    const primaryChildFrame = getPrimaryChildIframe(childFrames);
 
-    // If this frame is merely an outer container with child iframes and no game canvas,
-    // focus the child iframe so keyboard focus enters the game frame.
-    if (!canvas && childFrames.length > 0) {
-      childFrames.forEach((f) => {
-        try {
-          f.focus();
-        } catch (_e) {}
-      });
+    // If this frame is merely an outer container with a visible game iframe and no game canvas,
+    // focus only the primary visible game iframe (never hidden tracking iframes).
+    if (!canvas && primaryChildFrame) {
+      try {
+        primaryChildFrame.focus();
+      } catch (_e) {}
+      return;
+    }
+
+    // Do not fire duplicate top-frame keyboard events when poki.com's outer shell has child iframes
+    if (!canvas && window === window.top && childFrames.length > 0) {
       return;
     }
 
@@ -248,14 +274,17 @@
   function dispatchCalibratedStartTap(coords = { x: 0.50, y: 0.75 }) {
     const canvas = getPrimaryGameCanvas();
     const childFrames = getAllChildIframes();
+    const primaryChildFrame = getPrimaryChildIframe(childFrames);
 
-    // If this frame is just an outer wrapper with child iframes and no canvas, focus the child iframe
-    if (!canvas && childFrames.length > 0) {
-      childFrames.forEach((f) => {
-        try {
-          f.focus();
-        } catch (_e) {}
-      });
+    // If this frame is just an outer wrapper with a visible child game iframe and no canvas, focus the game iframe
+    if (!canvas && primaryChildFrame) {
+      try {
+        primaryChildFrame.focus();
+      } catch (_e) {}
+      return;
+    }
+
+    if (!canvas && window === window.top && childFrames.length > 0) {
       return;
     }
 
@@ -330,14 +359,17 @@
       }, 45);
     } catch (_e) {}
 
-    // Also fire a Space pulse so games like Dino Game, Crossy Road, or Subway Surfers
-    // that start or retry on Spacebar respond immediately even if their Play button is off-center.
+    // Also fire Space and Enter pulses so games that start or retry on Spacebar or Enter
+    // respond immediately even if their Play button is off-center.
     dispatchSyntheticKeyPulse('Space');
+    setTimeout(() => {
+      dispatchSyntheticKeyPulse('Enter');
+    }, 60);
   }
 
-  // 600ms stale-packet guard (protects against multi-second tab suspension backlogs
-  // while never dropping valid packets across multi-iframe hops + 30/60fps WebGL frames)
-  const STALE_PACKET_CUTOFF_MS = 600;
+  // 2500ms stale-packet guard (protects against multi-second tab suspension backlogs
+  // while never dropping valid packets during WebGL/WASM game initialization)
+  const STALE_PACKET_CUTOFF_MS = 2500;
 
   function processInputPacket(packet) {
     if (!packet || typeof packet !== 'object') return;
@@ -346,11 +378,17 @@
       return;
     }
 
-    // 1. Always forward down to any nested child iframes inside this frame (including Shadow DOMs)
+    // 1. Always forward down to any nested child iframes inside this frame (including Shadow DOMs),
+    // but ONLY focus the largest visible primary game iframe so hidden tracking iframes never steal focus.
     const childFrames = getAllChildIframes();
+    const primaryChildFrame = getPrimaryChildIframe(childFrames);
+    if (primaryChildFrame) {
+      try {
+        primaryChildFrame.focus();
+      } catch (_e) {}
+    }
     childFrames.forEach((f) => {
       try {
-        f.focus();
         if (f.contentWindow) {
           f.contentWindow.postMessage(
             { source: 'POKI_TO_PRO_HOST', type: 'INJECT_GAME_INPUT', packet },
@@ -360,7 +398,7 @@
       } catch (_e) {}
     });
 
-    // 2. Discard genuinely stale backlogged impulses (> 600ms old)
+    // 2. Discard genuinely stale backlogged impulses (> 2500ms old)
     if (
       (packet.type === 'key' || packet.type === 'startTap') &&
       typeof packet.pcRecvTs === 'number' &&
