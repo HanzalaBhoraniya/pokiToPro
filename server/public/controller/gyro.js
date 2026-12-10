@@ -58,14 +58,14 @@
       const n = Number(deg);
       if (this.mode === 'portrait-lanes') {
         if (!Number.isFinite(n)) return 14;
-        return Math.max(8, Math.min(30, Math.round(n)));
+        return Math.max(2, Math.min(55, Math.round(n)));
       }
       if (this.isRacerProfile) {
-        if (!Number.isFinite(n)) return 16;
-        return Math.max(10, Math.min(55, Math.round(n)));
+        if (!Number.isFinite(n)) return 8;
+        return Math.max(2, Math.min(55, Math.round(n)));
       }
       if (!Number.isFinite(n)) return 35;
-      return Math.max(10, Math.min(65, Math.round(n)));
+      return Math.max(2, Math.min(55, Math.round(n)));
     }
 
     configure(gameConfig = {}) {
@@ -89,7 +89,9 @@
       } else if (gameConfig.mode === 'portrait-lanes' || cType === 'tilt-swipe') {
         this.mode = 'portrait-lanes';
         const laneDeadzone = Number(gameConfig.deadzoneDeg);
-        this.deadzoneDeg = Number.isFinite(laneDeadzone) && laneDeadzone > 0 ? laneDeadzone : 14;
+        this.deadzoneDeg = this._clampTriggerAngle(
+          Number.isFinite(laneDeadzone) && laneDeadzone > 0 ? laneDeadzone : 14
+        );
         this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 45;
         this.currentLane = 0;
         this.laneNeutralOffsetDeg = 0;
@@ -100,7 +102,9 @@
           gameConfig.deadzoneDeg !== undefined
             ? Number(gameConfig.deadzoneDeg)
             : Number(gameConfig.defaultTriggerAngleDeg);
-        this.deadzoneDeg = this._clampTriggerAngle(racerAngle || 16);
+        this.deadzoneDeg = this._clampTriggerAngle(
+          Number.isFinite(racerAngle) && racerAngle > 0 ? racerAngle : 8
+        );
         this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 65;
       } else {
         this.mode = 'landscape-wheel';
@@ -108,7 +112,9 @@
           gameConfig.defaultTriggerAngleDeg !== undefined
             ? Number(gameConfig.defaultTriggerAngleDeg)
             : Number(gameConfig.deadzoneDeg);
-        this.deadzoneDeg = this._clampTriggerAngle(rawAngle || 35);
+        this.deadzoneDeg = this._clampTriggerAngle(
+          Number.isFinite(rawAngle) && rawAngle > 0 ? rawAngle : 35
+        );
         this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 90;
       }
 
@@ -436,17 +442,21 @@
       }
 
       const maxLim = this.maxSteerDeg || 90;
-      let clampedTilt = normalizedDeg;
+      // Zero-lag steering: compare raw normalizedDeg directly against deadzoneDeg without any
+      // low-pass smoothing filter or requestAnimationFrame delay
+      const rawTilt = normalizedDeg;
+      let clampedTilt = rawTilt;
       if (clampedTilt > maxLim) clampedTilt = maxLim;
       if (clampedTilt < -maxLim) clampedTilt = -maxLim;
 
       this.calibratedDeg = clampedTilt;
 
-      const threshold = this.deadzoneDeg || 35;
+      const threshold = this.deadzoneDeg || (this.isRacerProfile ? 8 : 35);
+      const evalTilt = this.isRacerProfile ? rawTilt : clampedTilt;
       let nextDir = null;
-      if (clampedTilt <= -threshold) {
+      if (evalTilt <= -threshold) {
         nextDir = 'LEFT';
-      } else if (clampedTilt >= threshold) {
+      } else if (evalTilt >= threshold) {
         nextDir = 'RIGHT';
       }
 

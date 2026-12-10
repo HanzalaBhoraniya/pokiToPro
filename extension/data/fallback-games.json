@@ -206,7 +206,7 @@
     "title": "MR RACER - Car Racing",
     "url": "https://poki.com/en/g/mr-racer-car-racing",
     "controllerType": "gyro-racer",
-    "deadzoneDeg": 16,
+    "deadzoneDeg": 8,
     "maxSteerDeg": 65,
     "menuHint": "TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS",
     "startTap": {
@@ -275,9 +275,9 @@
     "title": "Blockheads",
     "url": "https://poki.com/en/g/blockheads",
     "controllerType": "fps-claw",
-    "menuHint": "LEFT STICK: WASD • RIGHT PAD: 360° AIM • CLAW FIRE & JUMP",
+    "menuHint": "SWITCH TO TRACKPAD TO CLICK PLAY • CLAW FIRE + GYRO AIM IN MATCH",
     "startTap": {
-      "x": 0.50,
+      "x": 0.44,
       "y": 0.65
     },
     "keys": {

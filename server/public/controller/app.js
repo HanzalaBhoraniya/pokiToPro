@@ -423,13 +423,13 @@
   function clampTriggerAngleDeg(deg) {
     const num = Number(deg);
     if (!Number.isFinite(num)) return 35;
-    return Math.max(8, Math.min(65, Math.round(num)));
+    return Math.max(2, Math.min(55, Math.round(num)));
   }
 
   let currentTriggerAngleDeg = (function () {
     try {
       const saved = Number(localStorage.getItem(TRIGGER_ANGLE_STORAGE_KEY));
-      if (Number.isFinite(saved) && saved >= 10 && saved <= 65) {
+      if (Number.isFinite(saved) && saved >= 2 && saved <= 55) {
         return Math.round(saved);
       }
     } catch (_e) {}
@@ -702,6 +702,7 @@
 
     if (activeTopTab !== normalized) {
       // Release any held keys when switching tabs so no key sticks
+      activeHeldKeys.clear();
       transport.sendInput({ type: 'releaseAll' });
     }
     activeTopTab = normalized;
@@ -713,6 +714,8 @@
     if (normalized === 'trackpad') {
       if (viewTrackpad) viewTrackpad.classList.add('is-active');
       gyroEngine.stop();
+      // Reveal the Virtual PC Cursor immediately when opening the TRACKPAD tab
+      transport.sendInput({ type: 'mouseDelta', dx: 0, dy: 0 });
     } else if (normalized === 'hud-editor') {
       if (viewHudEditor) viewHudEditor.classList.add('is-active');
       gyroEngine.stop();
@@ -875,30 +878,9 @@
     });
   }
 
-  function updateTelemetryPills({ transportMode, rttMs, roomCode }) {
+  function updateTelemetryPills({ roomCode }) {
     if (roomCode && lobbyRoomCodeEl) {
       lobbyRoomCodeEl.textContent = roomCode;
-    }
-
-    const hasMeasuredRtt = typeof rttMs === 'number' && Number.isFinite(rttMs);
-    const msLabel = hasMeasuredRtt ? `${Math.max(1, Math.round(rttMs))}ms` : '--ms';
-    let label = `P2P • ${msLabel}`;
-    let modeClass = 'mode-p2p';
-
-    if (transportMode === 'connecting') {
-      label = hasMeasuredRtt ? `Sync • ${msLabel}` : 'Connecting...';
-      modeClass = 'mode-connecting';
-    } else if (transportMode === 'relay') {
-      label = `Relay • ${msLabel}`;
-      modeClass = 'mode-relay';
-    }
-
-    if (playingPingPill) {
-      playingPingPill.classList.remove('mode-p2p', 'mode-relay', 'mode-connecting');
-      playingPingPill.classList.add(modeClass);
-    }
-    if (playingPingText) {
-      playingPingText.textContent = label;
     }
   }
 
@@ -915,7 +897,7 @@
       const incomingType = String(state.game.controllerType || 'swipe-4way').toLowerCase();
       const defaultMenuHint =
         incomingType === 'fps-claw'
-          ? 'USE TRACKPAD TAB FOR MENUS • CLAW FIRE + GYRO AIM IN MATCH'
+          ? 'SWITCH TO TRACKPAD TO CLICK PLAY • CLAW FIRE + GYRO AIM IN MATCH'
           : incomingType === 'jump-duck'
             ? 'LEFT THUMB: HOLD DUCK • RIGHT THUMB: JUMP'
             : incomingType === 'gyro-racer'
@@ -933,7 +915,7 @@
       const gameDefaultTrigger =
         Number(state.game.defaultTriggerAngleDeg) ||
         Number(state.game.deadzoneDeg) ||
-        (incomingType === 'tilt-swipe' ? 14 : incomingType === 'gyro-racer' ? 16 : 35);
+        (incomingType === 'tilt-swipe' ? 14 : incomingType === 'gyro-racer' ? 8 : 35);
 
       const baseGameConfig = {
         ...BASE_ACTIVE_CONFIG,
@@ -1059,7 +1041,7 @@
         const initialRacerAngle =
           typeof savedPrefs.triggerAngleDeg === 'number'
             ? savedPrefs.triggerAngleDeg
-            : Number(state.game.deadzoneDeg) || 16;
+            : Number(state.game.deadzoneDeg) || 8;
         applyTriggerAngle(initialRacerAngle, false);
       } else if (incomingType === 'steer-2way' || incomingType === 'gyro-steer') {
         const initialSteerAngle =
@@ -1526,9 +1508,69 @@
   attachSwipePad(swipePadRight, swipeCanvasRight, guidesRightPad);
 
   // --------------------------------------------------------------------------
-  // 11. Screen 3 — Split-Thumb Arcade D-Pad (Crossy Road pulse / Level Devil hold)
+  // 11. Screen 3 — Split-Thumb Arcade D-Pad & Independent Per-Button Multi-Touch Capture
   // --------------------------------------------------------------------------
-  const activeDpadPointers = new Map();
+  const activeHeldKeys = new Set();
+
+  /**
+   * Binds an independent multi-touch holdable button so each button instance
+   * tracks its own `buttonPointerId` in closure and never cancels or drops
+   * other simultaneously held buttons (e.g., holding ArrowRight while pressing Space/JUMP).
+   */
+  function bindHoldableKeyButton(el, keyResolver, options = {}) {
+    if (!el) return;
+    const activeClass = options.activeClass || 'is-pressed';
+    const alwaysHold = Boolean(options.alwaysHold);
+    let buttonPointerId = null;
+    let heldKey = null;
+
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch (_err) {}
+
+      // If this specific button already had an earlier pointer down, release only this button's old key
+      if (heldKey && buttonPointerId !== null && buttonPointerId !== e.pointerId) {
+        activeHeldKeys.delete(heldKey);
+        transport.sendInput({ type: 'keyUp', key: heldKey });
+        heldKey = null;
+      }
+
+      const targetKey = typeof keyResolver === 'function' ? keyResolver() : keyResolver;
+      if (!targetKey) return;
+
+      buttonPointerId = e.pointerId;
+      el.classList.add(activeClass);
+
+      if (alwaysHold || activeConfig.holdMode) {
+        heldKey = targetKey;
+        activeHeldKeys.add(heldKey);
+        transport.sendInput({ type: 'keyDown', key: heldKey });
+      } else {
+        heldKey = null;
+        transport.sendInput({ type: 'key', key: targetKey });
+      }
+      triggerHaptic(14);
+    });
+
+    const releaseButton = (e) => {
+      if (buttonPointerId === null) return;
+      if (e && typeof e.pointerId === 'number' && e.pointerId !== buttonPointerId) return;
+      buttonPointerId = null;
+      el.classList.remove(activeClass);
+      if (heldKey) {
+        const k = heldKey;
+        heldKey = null;
+        activeHeldKeys.delete(k);
+        transport.sendInput({ type: 'keyUp', key: k });
+      }
+    };
+
+    el.addEventListener('pointerup', releaseButton);
+    el.addEventListener('pointercancel', releaseButton);
+    el.addEventListener('lostpointercapture', releaseButton);
+  }
 
   [
     [ingameDpadUp, 'up', 'ArrowUp'],
@@ -1536,40 +1578,11 @@
     [ingameDpadLeft, 'left', 'ArrowLeft'],
     [ingameDpadRight, 'right', 'ArrowRight']
   ].forEach(([btn, keyProp, fallbackKey]) => {
-    if (!btn) return;
-
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      try {
-        btn.setPointerCapture(e.pointerId);
-      } catch (_err) {}
-      const targetKey = activeConfig.keys[keyProp] || fallbackKey;
-
-      if (activeConfig.holdMode) {
-        activeDpadPointers.set(e.pointerId, { btn, key: targetKey });
-        transport.sendInput({ type: 'keyDown', key: targetKey });
-        btn.classList.add('is-pressed');
-      } else {
-        transport.sendInput({ type: 'key', key: targetKey });
-        btn.classList.add('is-pressed');
-        setTimeout(() => btn.classList.remove('is-pressed'), 130);
-      }
-      triggerHaptic(14);
-    });
-
-    const releaseDpad = (e) => {
-      const held = activeDpadPointers.get(e.pointerId);
-      if (held) {
-        activeDpadPointers.delete(e.pointerId);
-        transport.sendInput({ type: 'keyUp', key: held.key });
-        held.btn.classList.remove('is-pressed');
-      } else {
-        btn.classList.remove('is-pressed');
-      }
-    };
-
-    btn.addEventListener('pointerup', releaseDpad);
-    btn.addEventListener('pointercancel', releaseDpad);
+    bindHoldableKeyButton(
+      btn,
+      () => activeConfig.keys[keyProp] || fallbackKey,
+      { activeClass: 'is-pressed', alwaysHold: false }
+    );
   });
 
   // --------------------------------------------------------------------------
@@ -1745,40 +1758,13 @@
   }
 
   // --------------------------------------------------------------------------
-  // 14. Screen 8 — Split Jump & Duck (Dino Game)
+  // 14. Screen 8 — Split Jump & Duck (Dino Game) & Multi-Touch Action Buttons
   // --------------------------------------------------------------------------
   function bindHoldPedal(btn, keyResolver, activeClass = 'is-holding') {
-    if (!btn) return;
-    let activeKey = null;
-    let activePointerId = null;
-
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      if (activeKey && activePointerId !== null && activePointerId !== e.pointerId) {
-        transport.sendInput({ type: 'keyUp', key: activeKey });
-      }
-      try {
-        btn.setPointerCapture(e.pointerId);
-      } catch (_err) {}
-      activePointerId = e.pointerId;
-      activeKey = keyResolver();
-      transport.sendInput({ type: 'keyDown', key: activeKey });
-      btn.classList.add(activeClass);
-      triggerHaptic(14);
+    bindHoldableKeyButton(btn, keyResolver, {
+      activeClass,
+      alwaysHold: true
     });
-
-    const release = (e) => {
-      if (!activeKey) return;
-      if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
-      const k = activeKey;
-      activeKey = null;
-      activePointerId = null;
-      transport.sendInput({ type: 'keyUp', key: k });
-      btn.classList.remove(activeClass);
-    };
-
-    btn.addEventListener('pointerup', release);
-    btn.addEventListener('pointercancel', release);
   }
 
   bindHoldPedal(btnJdDuck, () => activeConfig.keys.down || 'ArrowDown');
@@ -1817,17 +1803,6 @@
     flashButtonPress(btn, 140);
   }
 
-  function triggerSecondaryAction(btn) {
-    const key =
-      activeConfig.keys.action ||
-      activeConfig.keys.boost ||
-      activeConfig.doubleTapKey ||
-      'Space';
-    transport.sendInput({ type: 'key', key });
-    triggerHaptic(18);
-    flashButtonPress(btn, 140);
-  }
-
   [
     btnDockStart,
     btnDpadStart,
@@ -1845,6 +1820,8 @@
     });
   });
 
+  // Bind secondary Action / Jump / Powerup / Boost buttons via bindHoldableKeyButton
+  // so holding ArrowRight while pressing JUMP (btnDpadAction) in Level Devil works simultaneously
   [
     btnDockAction,
     btnDpadAction,
@@ -1852,11 +1829,15 @@
     btnGyroBoost,
     btnArrowModeBoost
   ].forEach((btn) => {
-    if (!btn) return;
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      triggerSecondaryAction(btn);
-    });
+    bindHoldableKeyButton(
+      btn,
+      () =>
+        activeConfig.keys.action ||
+        activeConfig.keys.boost ||
+        activeConfig.doubleTapKey ||
+        'Space',
+      { activeClass: 'is-pressed', alwaysHold: true }
+    );
   });
 
   // --------------------------------------------------------------------------
@@ -2964,7 +2945,7 @@
       id: 'mr-racer',
       title: 'MR RACER',
       controllerType: 'gyro-racer',
-      deadzoneDeg: 16,
+      deadzoneDeg: 8,
       maxSteerDeg: 65,
       menuHint: 'TILT TO STEER • HOLD GAS/BRAKE • TAP REPLAY ON MENUS'
     },
@@ -2974,7 +2955,8 @@
       controllerType: 'fps-claw',
       gyroAimSensitivity: 0.45,
       gyroAimEnabled: true,
-      menuHint: 'USE TRACKPAD TAB FOR MENUS • CLAW FIRE + GYRO AIM IN MATCH',
+      startTap: { x: 0.44, y: 0.65 },
+      menuHint: 'SWITCH TO TRACKPAD TO CLICK PLAY • CLAW FIRE + GYRO AIM IN MATCH',
       keys: { up: 'w', down: 's', left: 'a', right: 'd', jump: 'Space', reload: 'r' }
     }
   ];

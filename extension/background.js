@@ -837,6 +837,7 @@ let lastNavTs = 0;
 const recentInputSeqTimestamps = new Map();
 
 function isDuplicateDualPathInput(packet, nowTs) {
+  if (packet.type === 'mouseDelta') return false;
   const sb =
     typeof packet.seqByte === 'number'
       ? packet.seqByte
@@ -844,7 +845,7 @@ function isDuplicateDualPathInput(packet, nowTs) {
         ? packet.seq & 0xff
         : null;
   if (sb === null) return false;
-  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}|${packet.dx ?? ''}|${packet.dy ?? ''}`;
+  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}`;
   const prevTs = recentInputSeqTimestamps.get(keySig);
   if (typeof prevTs === 'number' && nowTs - prevTs < 15000) {
     return true;

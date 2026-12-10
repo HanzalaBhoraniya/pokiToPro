@@ -14,12 +14,13 @@
 
   const STUN_CONFIG = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    iceCandidatePoolSize: 4,
+    iceCandidatePoolSize: 6,
     bundlePolicy: 'max-bundle'
   };
   const P2P_FALLBACK_TIMEOUT_MS = 2500;
   const RTT_WINDOW_SIZE = 5;
-  const HOST_PING_THROTTLE_MS = 180;
+  const HOST_PING_THROTTLE_MS = 80;
+  const HOST_PING_INTERVAL_MS = 120;
 
   // Binary Wire Protocol Opcodes
   const OP_PING = 0x01;
@@ -88,6 +89,18 @@
     return /\b169\.254\.\d+\.\d+\b/.test(str);
   }
 
+  function isLanHostIpv4Candidate(candidateObjOrStr) {
+    if (!candidateObjOrStr) return false;
+    const str =
+      typeof candidateObjOrStr === 'string'
+        ? candidateObjOrStr
+        : candidateObjOrStr.candidate || '';
+    return (
+      /\btyp host\b/i.test(str) &&
+      /\b(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)\b/.test(str)
+    );
+  }
+
   let socket = null;
   let roomCode = '';
   let controllerConnected = false;
@@ -118,17 +131,19 @@
   }
 
   /**
-   * Fast 5-sample one-way latency estimator (P25/P50 low-jitter filter)
-   * so single-frame WebGL or GC pauses never cause erratic HUD spikes.
+   * Fast 5-sample one-way latency estimator using the P25 (25th percentile) of the last 5 samples
+   * (`Math.max(1, Math.round(p25Rtt * 0.5))`) for crisp single-digit PC TV HUD latency.
    */
   function recordRttSample(rawRttMs) {
-    const oneWayMs = Math.max(1, Math.round(rawRttMs * 0.5));
-    rttSamples.push(oneWayMs);
+    const cleanRtt = Math.max(1, Number(rawRttMs) || 1);
+    rttSamples.push(cleanRtt);
     if (rttSamples.length > RTT_WINDOW_SIZE) {
       rttSamples.shift();
     }
     const sorted = rttSamples.slice().sort((a, b) => a - b);
-    rttMs = sorted[Math.floor(sorted.length / 3)];
+    const p25Index = Math.max(0, Math.floor((sorted.length - 1) * 0.25));
+    const p25Rtt = sorted[p25Index];
+    rttMs = Math.max(1, Math.round(p25Rtt * 0.5));
     return rttMs;
   }
 
@@ -215,16 +230,7 @@
     if (isP2PDataChannelOpen()) {
       setHostTransportMode('p2p');
     }
-    const now = performance.now();
-    const hasValueChanged =
-      rttMs !== lastBroadcastRtt ||
-      transportMode !== lastBroadcastMode ||
-      controllerConnected !== lastBroadcastConnected;
-
-    if (!force && !hasValueChanged && now - lastBroadcastTelemetryTs < 250) {
-      return;
-    }
-    lastBroadcastTelemetryTs = now;
+    lastBroadcastTelemetryTs = performance.now();
     lastBroadcastRtt = rttMs;
     lastBroadcastMode = transportMode;
     lastBroadcastConnected = controllerConnected;
@@ -440,6 +446,10 @@
         const answerDesc = rawAnswer.type ? rawAnswer : { type: 'answer', sdp: rawAnswer };
         await pc.setRemoteDescription(new RTCSessionDescription(answerDesc));
 
+        // Prefer direct local LAN IPv4 host ICE candidates first for sub-5ms home Wi-Fi pairing
+        pendingIceCandidates.sort(
+          (a, b) => (isLanHostIpv4Candidate(b) ? 1 : 0) - (isLanHostIpv4Candidate(a) ? 1 : 0)
+        );
         while (pendingIceCandidates.length > 0) {
           const cand = pendingIceCandidates.shift();
           if (isLinkLocalCandidate(cand)) continue;
@@ -905,7 +915,7 @@
     }
   }
 
-  // Bug #11 fix: Active periodic host-side ping loop so TV HUD latency updates continuously
+  // Active 120ms periodic host-side ping loop so TV HUD latency updates continuously
   setInterval(() => {
     if (isP2PDataChannelOpen()) {
       sendDataChannelPing(false);
@@ -914,12 +924,12 @@
       socket &&
       socket.connected &&
       roomCode &&
-      performance.now() - lastRelayPingTs >= 1200
+      performance.now() - lastRelayPingTs >= 1000
     ) {
       lastRelayPingTs = performance.now();
       socket.emit('relay:ping', { roomCode, t0: lastRelayPingTs });
     }
-  }, 250);
+  }, HOST_PING_INTERVAL_MS);
 
   // 20-second keepalive heartbeat to prevent Service Worker or Offscreen idle suspension
   setInterval(() => {

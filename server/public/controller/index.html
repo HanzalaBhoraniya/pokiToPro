@@ -145,13 +145,8 @@
           </button>
         </div>
 
-        <!-- Right: Live Telemetry Pill + Pause + Mute + Settings Gear + HOME -->
+        <!-- Right: Pause + Mute + Settings Gear + HOME -->
         <div class="hw-bar-right">
-          <div role="status" class="ping-pill mode-p2p" id="playing-ping-pill">
-            <span class="ping-dot"></span>
-            <span id="playing-ping-text">P2P • 4ms</span>
-          </div>
-
           <button
             type="button"
             class="hw-icon-btn"
@@ -1073,7 +1068,7 @@
               <div
                 class="gyro-dial-circle racer-dial-circle"
                 id="racer-dial-circle"
-                title="Tilt phone left or right past ±16° to steer highway lanes"
+                title="Tilt phone left or right past ±8° to steer highway lanes"
               >
                 <svg
                   class="gyro-sector-svg"
@@ -1585,15 +1580,15 @@
                   type="range"
                   class="settings-range"
                   id="set-steer-angle"
-                  min="10"
-                  max="65"
+                  min="2"
+                  max="55"
                   step="1"
                   value="35"
                 />
                 <div class="settings-scale-hints" id="steer-angle-scale-hints">
-                  <span>10° Quick Tilt</span>
-                  <span>35° Standard</span>
-                  <span>65° Deep Bend</span>
+                  <span>2° Hair-Trigger</span>
+                  <span>25° Standard</span>
+                  <span>55° Deep Bend</span>
                 </div>
               </div>
             </div>
@@ -1626,15 +1621,15 @@
                   type="range"
                   class="settings-range"
                   id="set-runner-tilt-angle"
-                  min="8"
-                  max="30"
-                  step="2"
+                  min="2"
+                  max="55"
+                  step="1"
                   value="14"
                 />
                 <div class="settings-scale-hints">
-                  <span>8° Fast Step</span>
+                  <span>2° Hair-Trigger</span>
                   <span>14° Default</span>
-                  <span>30° Wide Tilt</span>
+                  <span>55° Wide Tilt</span>
                 </div>
               </div>
 

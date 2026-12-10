@@ -11,12 +11,12 @@
 (function () {
   const STUN_CONFIG = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    iceCandidatePoolSize: 4,
+    iceCandidatePoolSize: 6,
     bundlePolicy: 'max-bundle'
   };
   const P2P_FALLBACK_TIMEOUT_MS = 2500;
   const PING_INTERVAL_LOBBY_MS = 250;
-  const PING_INTERVAL_PLAYING_MS = 45;
+  const PING_INTERVAL_PLAYING_MS = 120;
   const RELAY_MIN_PING_INTERVAL_MS = 1000;
   const MAX_BUFFERED_AMOUNT_BYTES = 16384;
   const RTT_WINDOW_SIZE = 5;
@@ -101,6 +101,18 @@
         ? candidateObjOrStr
         : candidateObjOrStr.candidate || '';
     return /\b169\.254\.\d+\.\d+\b/.test(str);
+  }
+
+  function isLanHostIpv4Candidate(candidateObjOrStr) {
+    if (!candidateObjOrStr) return false;
+    const str =
+      typeof candidateObjOrStr === 'string'
+        ? candidateObjOrStr
+        : candidateObjOrStr.candidate || '';
+    return (
+      /\btyp host\b/i.test(str) &&
+      /\b(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)\b/.test(str)
+    );
   }
 
   function extractInitialRoomCode() {
@@ -253,18 +265,19 @@
     }
 
     /**
-     * Fast 5-sample one-way latency estimator (P25/P50 low-jitter filter)
-     * so single-frame browser WebGL or GC pauses never cause erratic HUD spikes.
+     * Fast 5-sample one-way latency estimator using the P25 (25th percentile) of the last 5 samples
+     * (`Math.max(1, Math.round(p25Rtt * 0.5))`) so transient Wi-Fi/GC spikes never skew single-digit latency.
      */
     _recordRttSample(rawRttMs) {
-      // Convert round-trip time to one-way controller-to-screen input latency (minimum 1ms)
-      const oneWayMs = Math.max(1, Math.round(rawRttMs * 0.5));
-      this.rttSamples.push(oneWayMs);
+      const cleanRtt = Math.max(1, Number(rawRttMs) || 1);
+      this.rttSamples.push(cleanRtt);
       if (this.rttSamples.length > RTT_WINDOW_SIZE) {
         this.rttSamples.shift();
       }
       const sorted = this.rttSamples.slice().sort((a, b) => a - b);
-      this.rttMs = sorted[Math.floor(sorted.length / 3)];
+      const p25Index = Math.max(0, Math.floor((sorted.length - 1) * 0.25));
+      const p25Rtt = sorted[p25Index];
+      this.rttMs = Math.max(1, Math.round(p25Rtt * 0.5));
       return this.rttMs;
     }
 
@@ -560,6 +573,10 @@
 
         await pc.setRemoteDescription(new RTCSessionDescription(offerDesc));
 
+        // Prefer direct local LAN IPv4 host ICE candidates first for sub-5ms home Wi-Fi pairing
+        this.pendingIceCandidates.sort(
+          (a, b) => (isLanHostIpv4Candidate(b) ? 1 : 0) - (isLanHostIpv4Candidate(a) ? 1 : 0)
+        );
         while (this.pendingIceCandidates.length > 0) {
           const cand = this.pendingIceCandidates.shift();
           if (isLinkLocalCandidate(cand)) continue;

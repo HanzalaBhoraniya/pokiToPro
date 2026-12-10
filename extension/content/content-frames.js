@@ -51,10 +51,15 @@
     KeyR: { key: 'r', code: 'KeyR', keyCode: 82, which: 82 }
   };
 
-  // Track currently held keys so we avoid duplicate keydown spam and can releaseAll cleanly
-  const heldKeys = new Set();
+  // Track currently held keys and re-assert keydown (repeat: true) every 33ms (~30Hz)
+  // so pressing a second key (e.g., Space while holding ArrowRight in Level Devil)
+  // never causes the game engine to drop the first held key.
+  const heldKeysSet = new Set();
+  const heldKeys = heldKeysSet;
+  const HELD_KEY_REPEAT_INTERVAL_MS = 33;
+  let heldKeyRepeatTimer = null;
 
-  // Virtual PC Cursor state (normalized 0.01..0.99 within active game canvas or viewport)
+  // Virtual PC Cursor state (normalized 0.00..1.00 within active game canvas or viewport)
   const virtualCursor = {
     x: 0.5,
     y: 0.5,
@@ -72,6 +77,7 @@
   const MAX_SIGNATURE_CACHE = 512;
 
   function isDuplicatePacket(packet) {
+    if (packet.type === 'mouseDelta') return false;
     // Only deduplicate packets that carry an explicit seq or timestamp
     if (!packet.seq && !packet.ts) return false;
     const sig = `${packet.seq || ''}|${packet.ts || ''}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}`;
@@ -172,13 +178,14 @@
     } catch (_e) {}
   }
 
-  function createSyntheticKeyboardEvent(eventType, descriptor) {
+  function createSyntheticKeyboardEvent(eventType, descriptor, isRepeat = false) {
     const ev = new KeyboardEvent(eventType, {
       key: descriptor.key,
       code: descriptor.code,
       keyCode: descriptor.keyCode,
       which: descriptor.which,
       charCode: eventType === 'keypress' ? descriptor.keyCode : 0,
+      repeat: Boolean(isRepeat),
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -197,7 +204,7 @@
    * so parent wrapper frames never interfere. Dispatches with bubbles: true on the primary target
    * (canvas -> document -> window); if no canvas is in the DOM yet, dispatches directly on document/window.
    */
-  function fireKeyEventOnPrimaryTarget(eventType, rawKey) {
+  function fireKeyEventOnPrimaryTarget(eventType, rawKey, isRepeat = false) {
     const canvas = getPrimaryGameCanvas();
     const childFrames = getAllChildIframes();
     const primaryChildFrame = getPrimaryChildIframe(childFrames);
@@ -223,7 +230,7 @@
       which: 0
     };
 
-    if (eventType === 'keydown') {
+    if (eventType === 'keydown' && !isRepeat) {
       focusGameCanvas(canvas);
     }
 
@@ -239,37 +246,60 @@
       canvas || activeEl || document.body || document.documentElement || document || window;
 
     try {
-      const ev = createSyntheticKeyboardEvent(eventType, descriptor);
+      const ev = createSyntheticKeyboardEvent(eventType, descriptor, isRepeat);
       primaryTarget.dispatchEvent(ev);
     } catch (_e) {
       try {
-        window.dispatchEvent(createSyntheticKeyboardEvent(eventType, descriptor));
+        window.dispatchEvent(createSyntheticKeyboardEvent(eventType, descriptor, isRepeat));
       } catch (_err) {}
     }
   }
 
+  function startHeldKeyRepeatLoop() {
+    if (heldKeyRepeatTimer !== null) return;
+    heldKeyRepeatTimer = setInterval(() => {
+      if (heldKeysSet.size === 0) {
+        clearInterval(heldKeyRepeatTimer);
+        heldKeyRepeatTimer = null;
+        return;
+      }
+      for (const k of heldKeysSet) {
+        fireKeyEventOnPrimaryTarget('keydown', k, true);
+      }
+    }, HELD_KEY_REPEAT_INTERVAL_MS);
+  }
+
+  function stopHeldKeyRepeatLoopIfEmpty() {
+    if (heldKeysSet.size === 0 && heldKeyRepeatTimer !== null) {
+      clearInterval(heldKeyRepeatTimer);
+      heldKeyRepeatTimer = null;
+    }
+  }
+
   /**
-   * 1. Discrete 45ms pulse (keydown -> 45ms -> keyup), skipping keyup if key is actively held in heldKeys
+   * 1. Discrete pulse (keydown -> 32ms -> keyup), skipping keyup if key is actively held in heldKeysSet
    */
   function dispatchSyntheticKeyPulse(rawKey) {
     if (!rawKey) return;
-    if (!heldKeys.has(rawKey)) {
-      fireKeyEventOnPrimaryTarget('keydown', rawKey);
+    if (!heldKeysSet.has(rawKey)) {
+      fireKeyEventOnPrimaryTarget('keydown', rawKey, false);
     }
     setTimeout(() => {
-      if (!heldKeys.has(rawKey)) {
-        fireKeyEventOnPrimaryTarget('keyup', rawKey);
+      if (!heldKeysSet.has(rawKey)) {
+        fireKeyEventOnPrimaryTarget('keyup', rawKey, false);
       }
     }, 32);
   }
 
   /**
-   * 2. Continuous Hold Key Down (avoids duplicate keydown spam if already held)
+   * 2. Continuous Hold Key Down (tracks in heldKeysSet and maintains 33ms repeat loop)
    */
   function dispatchKeyDownHold(rawKey) {
-    if (!rawKey || heldKeys.has(rawKey)) return;
-    heldKeys.add(rawKey);
-    fireKeyEventOnPrimaryTarget('keydown', rawKey);
+    if (!rawKey) return;
+    const alreadyHeld = heldKeysSet.has(rawKey);
+    heldKeysSet.add(rawKey);
+    fireKeyEventOnPrimaryTarget('keydown', rawKey, alreadyHeld);
+    startHeldKeyRepeatLoop();
   }
 
   /**
@@ -277,19 +307,24 @@
    */
   function dispatchKeyUpHold(rawKey) {
     if (!rawKey) return;
-    heldKeys.delete(rawKey);
-    fireKeyEventOnPrimaryTarget('keyup', rawKey);
+    heldKeysSet.delete(rawKey);
+    stopHeldKeyRepeatLoopIfEmpty();
+    fireKeyEventOnPrimaryTarget('keyup', rawKey, false);
   }
 
   /**
    * 4. Release All Currently Held Keys & Mouse Buttons
    */
   function releaseAllHeldKeys() {
-    if (heldKeys.size > 0) {
-      const currentlyHeld = Array.from(heldKeys);
-      heldKeys.clear();
+    if (heldKeyRepeatTimer !== null) {
+      clearInterval(heldKeyRepeatTimer);
+      heldKeyRepeatTimer = null;
+    }
+    if (heldKeysSet.size > 0) {
+      const currentlyHeld = Array.from(heldKeysSet);
+      heldKeysSet.clear();
       for (const k of currentlyHeld) {
-        fireKeyEventOnPrimaryTarget('keyup', k);
+        fireKeyEventOnPrimaryTarget('keyup', k, false);
       }
     }
     if (virtualCursor.isLeftDown) {
@@ -311,50 +346,47 @@
   // --------------------------------------------------------------------------
   // Virtual PC Cursor (#p2p-virtual-cursor) & Binary Mouse Stream Injector
   // --------------------------------------------------------------------------
-  const CURSOR_AUTO_HIDE_MS = 3500;
+  const CURSOR_AUTO_HIDE_MS = 4000;
 
-  function ensureVirtualCursorElement() {
+  function ensureVirtualCursor() {
+    const mountRoot = document.body || document.documentElement;
+    if (!mountRoot) return null;
+
     if (virtualCursor.el && document.contains(virtualCursor.el)) {
       return virtualCursor.el;
     }
-    const root = document.body || document.documentElement;
-    if (!root) return null;
 
     let el = document.getElementById('p2p-virtual-cursor');
     if (!el) {
       el = document.createElement('div');
       el.id = 'p2p-virtual-cursor';
-      el.style.cssText = [
-        'position: fixed',
-        'left: 0px',
-        'top: 0px',
-        'width: 28px',
-        'height: 28px',
-        'pointer-events: none',
-        'z-index: 2147483647',
-        'opacity: 0',
-        'transition: opacity 0.18s ease',
-        'will-change: transform, opacity',
-        'filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.75)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85))'
-      ].join(';');
+      el.style.cssText =
+        'position: fixed !important; left: 0 !important; top: 0 !important; width: 24px !important; height: 24px !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important; opacity: 1 !important; transition: opacity 0.16s ease !important; will-change: transform, opacity !important; filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.85)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9)) !important;';
       el.innerHTML = `
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M4 3L22 13.5L13.5 15.8L17.5 23.5L14.2 25L10.2 17.3L4 22.5V3Z" fill="#F4F4F6" stroke="#00E5FF" stroke-width="2" stroke-linejoin="round"/>
-          <circle cx="6.5" cy="6.5" r="2" fill="#00E5FF"/>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block !important; width:24px !important; height:24px !important;">
+          <path d="M3 2L19.5 11.5L12 13.6L15.5 20.5L12.6 21.8L9.1 14.9L3 19.6V2Z" fill="#FFFFFF" stroke="#00E5FF" stroke-width="2" stroke-linejoin="round"/>
+          <circle cx="5.5" cy="5.5" r="1.8" fill="#00E5FF"/>
         </svg>
       `;
-      root.appendChild(el);
+      mountRoot.appendChild(el);
+    } else if (!document.contains(el)) {
+      mountRoot.appendChild(el);
     }
     virtualCursor.el = el;
     return el;
   }
 
   function revealVirtualCursorAt(clientX, clientY) {
-    const el = ensureVirtualCursorElement();
+    const el = ensureVirtualCursor();
     if (!el) return;
     const scale = virtualCursor.isLeftDown || virtualCursor.isRightDown ? 0.88 : 1;
-    el.style.transform = `translate3d(${Math.round(clientX)}px, ${Math.round(clientY)}px, 0) scale(${scale})`;
-    el.style.opacity = '1';
+    el.style.setProperty('display', 'block', 'important');
+    el.style.setProperty('opacity', '1', 'important');
+    el.style.setProperty(
+      'transform',
+      `translate3d(${Math.round(clientX)}px, ${Math.round(clientY)}px, 0) scale(${scale})`,
+      'important'
+    );
     virtualCursor.visible = true;
 
     if (virtualCursor.hideTimer) {
@@ -362,22 +394,28 @@
     }
     virtualCursor.hideTimer = setTimeout(() => {
       if (virtualCursor.el) {
-        virtualCursor.el.style.opacity = '0';
+        virtualCursor.el.style.setProperty('opacity', '0', 'important');
       }
       virtualCursor.visible = false;
     }, CURSOR_AUTO_HIDE_MS);
   }
 
-  function resolveActiveMouseViewport() {
+  function resolveActiveMouseViewport(packet, isCrossFrameForwarded = false) {
     const canvas = getPrimaryGameCanvas();
     const childFrames = getAllChildIframes();
     const primaryChildFrame = getPrimaryChildIframe(childFrames);
 
-    // If this frame is an outer container hosting a visible child game iframe and no direct canvas,
-    // let the inner game iframe handle the cursor and mouse events.
+    // If this frame is an outer container hosting a visible child game iframe and no direct >=100x100 canvas,
+    // forward the mouse packet directly into the primary child game iframe and let the inner frame render the cursor.
     if (!canvas && primaryChildFrame) {
       try {
         primaryChildFrame.focus();
+        if (packet && !isCrossFrameForwarded && primaryChildFrame.contentWindow) {
+          primaryChildFrame.contentWindow.postMessage(
+            { __pokiToProMouse: true, packet },
+            '*'
+          );
+        }
       } catch (_e) {}
       return null;
     }
@@ -409,41 +447,57 @@
     return (virtualCursor.isLeftDown ? 1 : 0) | (virtualCursor.isRightDown ? 2 : 0);
   }
 
+  function defineMovementProps(ev, moveX, moveY) {
+    try {
+      Object.defineProperty(ev, 'movementX', { value: moveX, configurable: true });
+      Object.defineProperty(ev, 'movementY', { value: moveY, configurable: true });
+    } catch (_e) {}
+    return ev;
+  }
+
   function dispatchMouseAndPointerEvent(target, pointerTypeStr, mouseTypeStr, initObj) {
     if (!target) return;
+    const moveX = Number(initObj.movementX) || 0;
+    const moveY = Number(initObj.movementY) || 0;
     try {
       if (pointerTypeStr) {
-        const pev = new PointerEvent(pointerTypeStr, {
-          ...initObj,
-          pointerId: 1,
-          pointerType: 'mouse',
-          isPrimary: true,
-          pressure: initObj.buttons ? 0.6 : 0
-        });
+        const pev = defineMovementProps(
+          new PointerEvent(pointerTypeStr, {
+            ...initObj,
+            pointerId: 1,
+            pointerType: 'mouse',
+            isPrimary: true,
+            pressure: initObj.buttons ? 0.6 : 0
+          }),
+          moveX,
+          moveY
+        );
         target.dispatchEvent(pev);
       }
       if (mouseTypeStr) {
-        const mev = new MouseEvent(mouseTypeStr, initObj);
+        const mev = defineMovementProps(new MouseEvent(mouseTypeStr, initObj), moveX, moveY);
         target.dispatchEvent(mev);
       }
     } catch (_e) {}
   }
 
-  function handleMouseDeltaPacket(packet) {
-    const ctx = resolveActiveMouseViewport();
+  function handleMouseDeltaPacket(packet, isCrossFrameForwarded = false) {
+    const ctx = resolveActiveMouseViewport(packet, isCrossFrameForwarded);
     if (!ctx) return;
     const { canvas, rect } = ctx;
 
     const dx = Number(packet.dx) || 0;
     const dy = Number(packet.dy) || 0;
+    const moveX = Math.round(dx * 2.2);
+    const moveY = Math.round(dy * 2.2);
 
     virtualCursor.x = Math.max(
-      0.01,
-      Math.min(0.99, virtualCursor.x + dx / Math.max(200, rect.width))
+      0,
+      Math.min(1, virtualCursor.x + moveX / Math.max(200, rect.width))
     );
     virtualCursor.y = Math.max(
-      0.01,
-      Math.min(0.99, virtualCursor.y + dy / Math.max(200, rect.height))
+      0,
+      Math.min(1, virtualCursor.y + moveY / Math.max(200, rect.height))
     );
 
     const clientX = Math.round(rect.left + rect.width * virtualCursor.x);
@@ -454,8 +508,8 @@
     revealVirtualCursorAt(clientX, clientY);
 
     const hitTarget =
-      document.elementFromPoint(clientX, clientY) ||
       canvas ||
+      document.elementFromPoint(clientX, clientY) ||
       document.body ||
       document.documentElement;
     if (!hitTarget) return;
@@ -470,17 +524,22 @@
       clientY,
       screenX,
       screenY,
-      movementX: dx,
-      movementY: dy,
+      movementX: moveX,
+      movementY: moveY,
       button: 0,
       buttons
     };
 
+    // Dispatch on both the canvas/target AND document so Unity WebGL Pointer Lock
+    // camera look (Blockheads) and standard DOM hover listeners both receive movementX/movementY.
     dispatchMouseAndPointerEvent(hitTarget, 'pointermove', 'mousemove', moveInit);
+    if (hitTarget !== document) {
+      dispatchMouseAndPointerEvent(document, 'pointermove', 'mousemove', moveInit);
+    }
   }
 
-  function handleMouseActionPacket(packet) {
-    const ctx = resolveActiveMouseViewport();
+  function handleMouseActionPacket(packet, isCrossFrameForwarded = false) {
+    const ctx = resolveActiveMouseViewport(packet, isCrossFrameForwarded);
     if (!ctx) return;
     const { canvas, rect } = ctx;
 
@@ -535,13 +594,20 @@
       movementY: 0
     };
 
+    const dispatchActionTargets = (pType, mType, evInit) => {
+      dispatchMouseAndPointerEvent(hitTarget, pType, mType, evInit);
+      if (canvas && hitTarget !== canvas) {
+        dispatchMouseAndPointerEvent(canvas, pType, mType, evInit);
+      }
+    };
+
     if (action === 'leftDown') {
       virtualCursor.isLeftDown = true;
       revealVirtualCursorAt(clientX, clientY);
-      dispatchMouseAndPointerEvent(hitTarget, 'pointerdown', 'mousedown', {
+      dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 0,
-        buttons: getMouseButtonsBitmask()
+        buttons: getMouseButtonsBitmask() || 1
       });
       return;
     }
@@ -554,9 +620,12 @@
         button: 0,
         buttons: getMouseButtonsBitmask()
       };
-      dispatchMouseAndPointerEvent(hitTarget, 'pointerup', 'mouseup', upInit);
+      dispatchActionTargets('pointerup', 'mouseup', upInit);
       try {
         hitTarget.dispatchEvent(new MouseEvent('click', upInit));
+        if (canvas && hitTarget !== canvas) {
+          canvas.dispatchEvent(new MouseEvent('click', upInit));
+        }
       } catch (_e) {}
       return;
     }
@@ -564,10 +633,10 @@
     if (action === 'leftClick') {
       virtualCursor.isLeftDown = true;
       revealVirtualCursorAt(clientX, clientY);
-      dispatchMouseAndPointerEvent(hitTarget, 'pointerdown', 'mousedown', {
+      dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 0,
-        buttons: getMouseButtonsBitmask()
+        buttons: getMouseButtonsBitmask() || 1
       });
       setTimeout(() => {
         virtualCursor.isLeftDown = false;
@@ -579,8 +648,14 @@
           buttons: getMouseButtonsBitmask()
         };
         dispatchMouseAndPointerEvent(upTarget, 'pointerup', 'mouseup', upInit);
+        if (canvas && upTarget !== canvas) {
+          dispatchMouseAndPointerEvent(canvas, 'pointerup', 'mouseup', upInit);
+        }
         try {
           upTarget.dispatchEvent(new MouseEvent('click', upInit));
+          if (canvas && upTarget !== canvas) {
+            canvas.dispatchEvent(new MouseEvent('click', upInit));
+          }
         } catch (_e) {}
       }, 35);
       return;
@@ -589,10 +664,10 @@
     if (action === 'rightDown') {
       virtualCursor.isRightDown = true;
       revealVirtualCursorAt(clientX, clientY);
-      dispatchMouseAndPointerEvent(hitTarget, 'pointerdown', 'mousedown', {
+      dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 2,
-        buttons: getMouseButtonsBitmask()
+        buttons: getMouseButtonsBitmask() || 2
       });
       return;
     }
@@ -605,9 +680,12 @@
         button: 2,
         buttons: getMouseButtonsBitmask()
       };
-      dispatchMouseAndPointerEvent(hitTarget, 'pointerup', 'mouseup', upInit);
+      dispatchActionTargets('pointerup', 'mouseup', upInit);
       try {
         hitTarget.dispatchEvent(new MouseEvent('contextmenu', upInit));
+        if (canvas && hitTarget !== canvas) {
+          canvas.dispatchEvent(new MouseEvent('contextmenu', upInit));
+        }
       } catch (_e) {}
       return;
     }
@@ -615,10 +693,10 @@
     if (action === 'rightClick') {
       virtualCursor.isRightDown = true;
       revealVirtualCursorAt(clientX, clientY);
-      dispatchMouseAndPointerEvent(hitTarget, 'pointerdown', 'mousedown', {
+      dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 2,
-        buttons: getMouseButtonsBitmask()
+        buttons: getMouseButtonsBitmask() || 2
       });
       setTimeout(() => {
         virtualCursor.isRightDown = false;
@@ -630,8 +708,14 @@
           buttons: getMouseButtonsBitmask()
         };
         dispatchMouseAndPointerEvent(upTarget, 'pointerup', 'mouseup', upInit);
+        if (canvas && upTarget !== canvas) {
+          dispatchMouseAndPointerEvent(canvas, 'pointerup', 'mouseup', upInit);
+        }
         try {
           upTarget.dispatchEvent(new MouseEvent('contextmenu', upInit));
+          if (canvas && upTarget !== canvas) {
+            canvas.dispatchEvent(new MouseEvent('contextmenu', upInit));
+          }
         } catch (_e) {}
       }, 35);
     }
@@ -823,10 +907,19 @@
     });
   }
 
-  // 3. PostMessage relay from parent frame
+  // 3. PostMessage relay from parent frame (including __pokiToProMouse direct cross-frame mouse forwarding)
   window.addEventListener('message', (event) => {
     const data = event.data;
-    if (data && data.source === 'POKI_TO_PRO_HOST' && data.type === 'INJECT_GAME_INPUT') {
+    if (!data) return;
+    if (data.__pokiToProMouse && data.packet) {
+      if (data.packet.type === 'mouseDelta') {
+        handleMouseDeltaPacket(data.packet, true);
+      } else if (data.packet.type === 'mouseAction') {
+        handleMouseActionPacket(data.packet, true);
+      }
+      return;
+    }
+    if (data.source === 'POKI_TO_PRO_HOST' && data.type === 'INJECT_GAME_INPUT') {
       processInputPacket(data.packet);
     }
   });
