@@ -1,0 +1,71 @@
+name: Release Poki to Pro Extension
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release version tag (e.g., v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Extension Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Package & validate extension archive
+        run: |
+          npm run package:ext
+          test -f dist/poki-to-pro-extension.zip
+          ARCHIVE_LIST="$(unzip -Z1 dist/poki-to-pro-extension.zip)"
+          echo "$ARCHIVE_LIST"
+          echo "$ARCHIVE_LIST" | grep -qx 'manifest.json'
+          echo "$ARCHIVE_LIST" | grep -qx 'icons/icon16.png'
+          echo "$ARCHIVE_LIST" | grep -qx 'icons/icon32.png'
+          echo "$ARCHIVE_LIST" | grep -qx 'icons/icon48.png'
+          echo "$ARCHIVE_LIST" | grep -qx 'icons/icon128.png'
+          GAME_THUMBS="$(echo "$ARCHIVE_LIST" | grep -c '^assets/games/')"
+          echo "Verified $GAME_THUMBS bundled game cover(s) inside archive."
+          test "$GAME_THUMBS" -ge 10
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          name: "Poki to Pro ${{ inputs.tag_name || github.ref_name }}"
+          files: dist/poki-to-pro-extension.zip
+          overwrite_files: true
+          make_latest: true
+          body: |
+            ## Poki to Pro — Smart TV Console Extension (${{ inputs.tag_name || github.ref_name }})
+
+            Turn `https://poki.com` into a couch-play Smart TV gaming console controlled by your smartphone over ultra-low-latency **WebRTC P2P** with automatic **WebSocket Relay** fallback.
+
+            ### Highlights
+            - **10 Playable Smart TV Console Games:** Subway Surfers, Tunnel Rush, Temple Run 2, Crossy Road, Stickman Hook, Jetpack Joyride, Neon Challenge Legends, MR RACER - Car Racing, Dino Game, and Level Devil *(plus Blockheads marked Under Construction)*.
+            - **Ultra-Low-Latency WebRTC P2P Transport:** Unordered, zero-retransmit `RTCDataChannel` fast-lane with live RTT telemetry and automatic 2.5s WebSocket Relay fallback.
+            - **100% Landscape Handheld Controller + Trackpad Mode:** Adaptive swipe, tactile multi-touch D-Pad, gyro steering wheel, and a toggleable **Trackpad Virtual Cursor** for navigating in-game menus and popups.
+            - **Store-Compliant Manifest V3 Bundle:** Least-privilege Poki domain permissions, all 4 extension icon sizes (`16`/`32`/`48`/`128`), and bundled game cover artwork.
+
+            ---
+
+            ### How to Install (Google Chrome / Microsoft Edge / Brave / Vivaldi)
+            1. Download **`poki-to-pro-extension.zip`** below and **extract (unzip)** it into a folder on your PC.
+            2. Open **`chrome://extensions`** in Chrome (or **`edge://extensions`** in Microsoft Edge) and switch **Developer mode** **ON**.
+            3. Click **Load unpacked**, select the extracted folder (containing `manifest.json`), and visit **`https://poki.com`** to scan the QR code with your phone!

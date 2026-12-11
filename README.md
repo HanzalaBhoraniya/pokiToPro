@@ -1,68 +1,78 @@
-# Poki to Pro — Smart TV Console & WebRTC P2P Smartphone Controller
+# Poki to Pro — Smart TV Console & Smartphone Controller
 
-**Poki to Pro** transforms `https://poki.com` into a hands-free, 10-foot Smart TV gaming console controlled entirely by a smartphone over ultra-low-latency **WebRTC P2P** (`RTCDataChannel` with `{ ordered: false, maxRetransmits: 0 }`) and an automatic 2.5-second **Socket.IO WebSocket Relay** fallback.
-
-- **Zero Game Hosting / Zero DMCA:** All games stream directly from Poki's official servers in the user's browser.
-- **Persistent MV3 Offscreen WebRTC Host:** Navigating between `poki.com` (TV Lobby) and `poki.com/en/g/*` (Fullscreen Game Stage) never disconnects the paired smartphone.
-- **3 Adaptive Mobile Controller Profiles:**
-  - `swipe-4way` (Portrait 28px Instant Swipe Arena + Double-Tap `Space`): *Subway Surfers*, *Temple Run 2*, *Tomb of the Mask*
-  - `gyro-steer` (Landscape `844×390` Racing-Wheel Cockpit with live attitude dial & `RECENTER`): *Tunnel Rush*
-  - `dpad` (Portrait Tactile Arcade D-Pad with discrete or continuous `holdMode` `keyDown`/`keyUp`): *Crossy Road*, *Stickman Hook*, *Jetpack Joyride*, *Geometry Dash*
+**Poki to Pro** turns `https://poki.com` into a 10-foot Smart TV gaming console controlled directly by your smartphone over ultra-low-latency **WebRTC P2P** (`RTCDataChannel`) with automatic **WebSocket Relay** fallback.
 
 ---
 
-## 1. Local Testing Guide (PC + Smartphone on Same Wi-Fi)
+## Download for Google Chrome (Free `.zip`)
 
-### Step 1: Boot the Signaling & Controller Server
-From the repository root, install dependencies and start the server on port `3000`:
+### 👉 **[Download for Google Chrome (Free `.zip`)](https://github.com/HanzalaBhoraniya/pokiToPro/releases/latest/download/poki-to-pro-extension.zip)**
+
+*(Works on **Google Chrome**, **Microsoft Edge**, **Brave**, **Opera**, **Vivaldi**, and **Arc** — no coding required.)*
+
+### Quick 3-Step Install
+1. **Download & Unzip:** Click the link above to download `poki-to-pro-extension.zip` and extract (unzip) the folder onto your computer.
+2. **Enable Developer Mode:** Open `chrome://extensions` in Chrome (or `edge://extensions` in Edge) and switch **Developer mode** **ON** in the top-right corner.
+3. **Load & Play:** Click **Load unpacked**, select the extracted folder, and open [`https://poki.com`](https://poki.com). Scan the QR code on your screen with your phone to start playing!
+
+---
+
+## Supported Games (10 Playable + 1 In Progress)
+
+| # | Game | Controller Mode |
+| --- | --- | --- |
+| 1 | **Subway Surfers** | 4-Way Swipe Arena + Double-Tap Hoverboard |
+| 2 | **Tunnel Rush** | Tactile Left/Right Arcade Steering + Gyro Option |
+| 3 | **Temple Run 2** | 4-Way Swipe Arena + Tilt Steering |
+| 4 | **Crossy Road** | 4-Way Directional D-Pad |
+| 5 | **Stickman Hook** | Hold-to-Swing Arcade Trigger |
+| 6 | **Jetpack Joyride** | Hold-to-Fly Arcade Trigger |
+| 7 | **Neon Challenge Legends** | Precision Jump Arcade Trigger |
+| 8 | **MR RACER - Car Racing** | Landscape Gyro Steering Wheel + Gas/Brake/Nitro Pedals |
+| 9 | **Dino Game** | Instant Jump & Duck Controls |
+| 10 | **Level Devil** | Multi-Touch Simultaneous D-Pad + Jump |
+| 11 | **Blockheads** | *Under Construction* |
+
+### Key Features
+- **Zero Game Hosting / Zero DMCA:** Every game runs directly from Poki's official servers inside your browser.
+- **Persistent MV3 Offscreen WebRTC Host:** Navigating between the Smart TV Lobby (`poki.com`) and Fullscreen Game Stage (`poki.com/en/g/*`) keeps your phone connected without re-pairing.
+- **100% Landscape Handheld Controller + Trackpad Mode:** Switch to the built-in **Trackpad Virtual Cursor** at any time to click in-game menus, skip prompts, or pause screens from your couch.
+- **15-Second Disconnect-to-Home Safety:** If a phone disconnects mid-game, the console automatically counts down and returns cleanly to the Smart TV Lobby.
+
+---
+
+## Developer Guide
+
+### 1. Local Testing (PC + Smartphone on Same Wi-Fi)
+
+From the repository root, install dependencies and boot the signaling/controller server on port `3000`:
 
 ```bash
 npm install
 npm start
 ```
 
-- Server status & 8-game catalog preview: `http://localhost:3000`
+- Server overview & catalog preview: `http://localhost:3000`
 - Live game catalog JSON: `http://localhost:3000/games.json`
 - Smart Wi-Fi LAN IP discovery: `http://localhost:3000/api/network-info`
-- Standalone Mobile PWA Controller: `http://localhost:3000/controller`
+- Mobile Landscape Controller: `http://localhost:3000/controller`
 
-### Step 2: Load the Manifest V3 Chrome Extension
-1. Open Google Chrome on your PC and navigate to `chrome://extensions`.
-2. Enable **Developer mode** (toggle in the top-right corner).
-3. Click **Load unpacked** and select the `extension/` folder inside this repository.
-4. Confirm **"Poki to Pro — Smart TV Console"** appears with zero errors.
+### 2. Packaging the Store-Ready Extension `.zip`
 
-### Step 3: Launch Console Mode & Pair Your Phone
-1. Click the **Poki to Pro** extension icon in your Chrome toolbar (or open `https://poki.com` directly).
-2. `poki.com` immediately transforms into the **Obsidian & Electric Cyan Smart TV Console Launcher** with a 4-character Room Code (`ROOM: ABCD`) and scannable QR code in the top-right dock.
-3. Click anywhere once on the TV screen to unlock **TV Fullscreen & Audio**.
-4. Connect your smartphone to the **same Wi-Fi network** as your PC and scan the QR code on the TV screen using your phone's camera:
-   - Because `extension/content/content-top.js` queries `GET /api/network-info`, the QR code automatically encodes your PC's Wi-Fi LAN IP (`http://192.168.x.x:3000/controller/?room=ABCD`) so your phone connects immediately without typing URLs.
-5. Use the phone's **D-Pad** to highlight any of the 8 games and tap **OK / PLAY** to launch!
+Validate `extension/manifest.json`, bundled game covers, icons, and production URL, then build `dist/poki-to-pro-extension.zip`:
 
----
-
-## 2. Production Deployment on Render (Singapore Region)
-
-### Step 1: Deploy the Node.js Signaling & Controller Server
-1. Push this repository to GitHub.
-2. In your [Render Dashboard](https://dashboard.render.com), click **New +** → **Web Service** and connect your repository.
-3. Configure the Render service settings:
-   - **Name:** `poki-to-pro-relay`
-   - **Region:** `Singapore (Southeast Asia)` (or closest region to your players for minimum WebSocket relay RTT)
-   - **Runtime:** `Node`
-   - **Build Command:** `npm install`
-   - **Start Command:** `npm start`
-4. Click **Create Web Service** and copy your deployed HTTPS URL (e.g. `https://poki-to-pro-relay.onrender.com`).
-
-### Step 2: Point the Chrome Extension to Your Render URL
-1. Open `extension/config.js` and update `SERVER_URL` to your deployed Render URL (no trailing slash):
-
-```javascript
-const POKI_PRO_CONFIG = {
-  SERVER_URL: 'https://poki-to-pro-relay.onrender.com'
-};
+```bash
+npm run package:ext
 ```
 
-2. In Chrome (`chrome://extensions`), click the **Reload** icon on the **Poki to Pro** extension card.
-3. Open `https://poki.com`—the QR Pairing Dock will now encode `https://poki-to-pro-relay.onrender.com/controller/?room=XXXX`, enabling any smartphone (even over 5G/LTE or strict guest Wi-Fi) to pair with the PC over WebRTC P2P or automatic WebSocket Relay.
+### 3. Automated GitHub Releases
+
+This repository includes `.github/workflows/release-extension.yml`, which automatically builds and attaches `dist/poki-to-pro-extension.zip` to the latest GitHub Release:
+- **One-Click Publish:** Open the **Actions** tab → **Release Poki to Pro Extension** → **Run workflow**, enter a version tag (default `v1.0.0`), and click **Run workflow**.
+- **Tag Publish:** Push any version tag matching `v*` (e.g., `git tag v1.0.0 && git push origin v1.0.0`).
+
+### 4. Production Server Deployment (Render)
+
+1. Connect this repository in your [Render Dashboard](https://dashboard.render.com) as a **Web Service** (`npm install` / `npm start`).
+2. Point `DEFAULT_SERVER_URL` in `extension/config.js` to your Render HTTPS URL (currently configured for `https://pokitopro.onrender.com`).
+3. Run `npm run package:ext` or trigger the GitHub Release workflow to distribute the updated extension.
