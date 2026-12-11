@@ -852,18 +852,18 @@
       }
 
       // Only emit over Socket.IO relay when P2P did not send the packet, OR for critical
-      // lobby/system commands (nav, command, releaseAll, startTap), OR if P2P hasn't received
-      // a frame in >1200ms.
+      // system commands (command, releaseAll, startTap), OR if P2P hasn't received
+      // a pong in >1200ms. Lobby nav uses P2P-only when healthy (falls back to relay automatically
+      // if P2P is unhealthy) and is also seqByte-deduplicated in background.js.
       const isP2PHealthy =
         sentOverP2P && performance.now() - this.lastP2PPongTs < 1200;
       const isSystemPacket =
-        packet.type === 'nav' ||
         packet.type === 'command' ||
         packet.type === 'releaseAll' ||
         packet.type === 'startTap';
 
       let sentOverRelay = false;
-      const shouldRelay = !isP2PHealthy || (isSystemPacket && packet.type !== 'mouseDelta');
+      const shouldRelay = !isP2PHealthy || isSystemPacket;
       if (shouldRelay && this.socket && this.socket.connected && this.isPaired && this.roomCode) {
         this.socket.emit('relay:input', {
           ...compactPacket,

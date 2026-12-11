@@ -1,0 +1,239 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POKI TO PRO — Smart TV Console &amp; Phone Controller</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#09090B',
+        'on-surface': '#FAFAFA',
+        'surface-container': '#131318',
+        'on-surface-variant': '#A1A1AA',
+        'primary': '#00E5FF',
+        'on-primary': '#001F24',
+        'cyber-violet': '#7C3AED',
+        'on-cyber-violet': '#FAFAFA',
+        'success': '#22C55E',
+        'emerald': '#10B981',
+        'crimson': '#EF4444',
+        'outline': '#27272A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'md': '10px',
+        'dock': '14px',
+        'game-card': '18px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'grid-gap': '28px',
+        'page-x': '48px',
+        'page-y': '24px',
+      },
+      fontFamily: {
+        'brand': ['"Orbitron"', 'sans-serif'],
+        'title': ['"Space Grotesk"', 'sans-serif'],
+        'code': ['"Inter"', 'monospace'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'brand-wordmark': ['28px', { lineHeight: '34px', letterSpacing: '0.06em', fontWeight: '800' }],
+        'card-title': ['20px', { lineHeight: '24px', letterSpacing: '-0.01em', fontWeight: '700' }],
+        'room-code': ['18px', { lineHeight: '22px', letterSpacing: '0.08em', fontWeight: '700' }],
+        'body-sm': ['13px', { lineHeight: '18px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.08em', fontWeight: '600' }],
+        'label-xs': ['10px', { lineHeight: '12px', letterSpacing: '0.06em', fontWeight: '700' }],
+      },
+      transitionDuration: {
+        'focus-shift': '160ms',
+      },
+      transitionDelay: {
+        'focus-shift': '0ms',
+      },
+      transitionTimingFunction: {
+        'focus-shift': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Orbitron:wght@700;800&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .ambient-hero-glow {
+      background:
+        radial-gradient(ellipse 65% 50% at 50% 0%, rgba(124, 58, 237, 0.16) 0%, rgba(124, 58, 237, 0.04) 55%, transparent 100%),
+        radial-gradient(circle at 50% 24%, rgba(0, 229, 255, 0.08) 0%, transparent 48%);
+    }
+    .carbon-glass {
+      background-color: #131318;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 36px rgba(0, 0, 0, 0.55);
+    }
+    .hero-headline {
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 52px;
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+      font-weight: 700;
+    }
+    .hero-sub {
+      font-family: "Inter", sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+    }
+    .cyan-text-glow {
+      text-shadow: 0 0 28px rgba(0, 229, 255, 0.35);
+    }
+    .btn-cyan-solid {
+      box-shadow: 0 0 24px rgba(0, 229, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased m-0 p-0">
+  <div class="relative min-h-[1024px] w-full bg-surface text-on-surface flex flex-col justify-between overflow-x-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-[720px] ambient-hero-glow"></div>
+
+    <!-- 1. Top Glass Navigation Bar (64px) -->
+    <header class="sticky top-0 z-30 w-full h-16 bg-surface/80 backdrop-blur-md border-b border-outline/60 shrink-0">
+      <div class="max-w-[1200px] mx-auto h-full px-page-x flex items-center justify-between gap-lg">
+        <!-- Left: Logo + Badge -->
+        <a href="#" class="flex items-center gap-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md">
+          <span data-design-text-token="room-code" class="font-brand text-room-code font-extrabold text-on-surface tracking-wider uppercase">POKI TO PRO</span>
+          <span class="inline-flex items-center px-sm py-xs rounded-full bg-surface-container border border-primary/45 text-primary uppercase">
+            <span data-design-text-token="label-xs" class="font-label text-label-xs">SMART TV CONSOLE</span>
+          </span>
+        </a>
+
+        <!-- Center: Minimal Nav Links -->
+        <nav aria-label="Primary Navigation" class="flex items-center gap-xl">
+          <a href="#how-it-works" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">How It Works</a>
+          <a href="https://github.com" target="_blank" rel="noopener noreferrer" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">GitHub</a>
+          <a href="https://t.me/timepass37" target="_blank" rel="noopener noreferrer" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">Telegram</a>
+        </nav>
+
+        <!-- Right: Support + Download -->
+        <div class="flex items-center gap-sm">
+          <button type="button" class="h-9 px-md rounded-full carbon-glass inline-flex items-center gap-xs text-on-surface hover:border-primary/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span class="material-symbols-outlined text-[15px] text-primary">favorite</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Support Project</span>
+          </button>
+          <a href="#download" class="h-9 px-lg rounded-full bg-primary text-on-primary btn-cyan-solid inline-flex items-center gap-xs hover:brightness-110 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm font-bold">Download (.zip)</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="relative z-10 max-w-[1160px] w-full mx-auto px-page-x py-16 flex flex-col gap-16">
+      <!-- 2. Minimalist Centered Hero Section -->
+      <section class="flex flex-col items-center text-center gap-lg max-w-[780px] mx-auto">
+        <!-- Creator Attribution Pill -->
+        <a href="https://www.linkedin.com/in/hanzala-bhoraniya/" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-sm px-md py-xs rounded-full bg-surface-container border border-outline hover:border-primary/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="inline-block w-2 h-2 rounded-full bg-primary shrink-0" style="box-shadow: 0 0 8px rgba(0, 229, 255, 0.9);"></span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface leading-none">Crafted by Hanzala Bhoraniya ↗</span>
+        </a>
+
+        <!-- Eyebrow -->
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-widest">HANDS-FREE COUCH PLAY FOR POKI.COM</span>
+
+        <!-- Main Headline -->
+        <h1 class="hero-headline text-on-surface m-0">
+          Your PC is the <span class="text-primary cyan-text-glow">Smart TV Console</span>.<br>Your Phone is the Controller.
+        </h1>
+
+        <!-- Concise Subheadline -->
+        <p class="hero-sub text-on-surface-variant m-0 max-w-[600px]">
+          Sub-15ms WebRTC P2P gamepads, laptop trackpad, and gyro steering for Poki—completely free, no extra hardware required.
+        </p>
+
+        <!-- Minimalist 2-Button Hero CTA Row -->
+        <div id="download" class="flex flex-col items-center gap-sm pt-xs">
+          <div class="flex items-center justify-center gap-md">
+            <button type="button" class="h-12 px-xl rounded-dock bg-primary text-on-primary btn-cyan-solid inline-flex items-center gap-sm hover:brightness-110 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span class="material-symbols-outlined text-[20px]">folder_zip</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm font-bold">Download Extension (.zip)</span>
+            </button>
+
+            <button type="button" class="h-12 px-lg rounded-dock carbon-glass text-on-surface inline-flex items-center gap-sm hover:border-primary/50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+              <span class="material-symbols-outlined text-[18px] text-primary">favorite</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm font-semibold">Support Project</span>
+            </button>
+          </div>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-on-surface-variant">
+            Free • Works on Chrome, Edge, Brave &amp; Opera
+          </span>
+        </div>
+      </section>
+
+      <!-- 3. 3-Step Beginner-Friendly Quick Start Strip -->
+      <section id="how-it-works" class="flex flex-col gap-lg">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary uppercase tracking-widest">HOW TO PLAY IN 30 SECONDS</span>
+        </div>
+        <div class="grid grid-cols-3 gap-lg">
+          <article class="rounded-game-card carbon-glass p-xl flex flex-col gap-md">
+            <span class="w-9 h-9 rounded-md bg-surface border border-primary/40 text-primary flex items-center justify-center">
+              <span data-design-text-token="body-sm" class="font-code text-body-sm font-bold">01</span>
+            </span>
+            <h2 data-design-text-token="card-title" class="font-title text-card-title text-on-surface m-0">Download &amp; Unzip</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant m-0">
+              Click <span class="text-on-surface font-medium">Download Extension (.zip)</span>, right-click the file, and click <span class="text-on-surface font-medium">Extract All</span> to unzip the folder.
+            </p>
+          </article>
+
+          <article class="rounded-game-card carbon-glass p-xl flex flex-col gap-md">
+            <span class="w-9 h-9 rounded-md bg-surface border border-primary/40 text-primary flex items-center justify-center">
+              <span data-design-text-token="body-sm" class="font-code text-body-sm font-bold">02</span>
+            </span>
+            <h2 data-design-text-token="card-title" class="font-title text-card-title text-on-surface m-0">Add to Browser</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant m-0">
+              Open <span class="font-code text-primary">chrome://extensions</span>, turn <span class="text-on-surface font-medium">Developer mode ON</span> (top-right), click <span class="text-on-surface font-medium">Load unpacked</span>, and pick the extracted folder.
+            </p>
+          </article>
+
+          <article class="rounded-game-card carbon-glass p-xl flex flex-col gap-md">
+            <span class="w-9 h-9 rounded-md bg-surface border border-primary/40 text-primary flex items-center justify-center">
+              <span data-design-text-token="body-sm" class="font-code text-body-sm font-bold">03</span>
+            </span>
+            <h2 data-design-text-token="card-title" class="font-title text-card-title text-on-surface m-0">Open Poki &amp; Scan QR</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant m-0">
+              Go to <span class="font-code text-primary">poki.com</span> on your PC, scan the screen&#39;s QR code with your phone camera, and play from your couch.
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <!-- 4. Minimal Single-Row Footer -->
+    <footer class="relative z-10 border-t border-outline/60 bg-surface shrink-0">
+      <div class="max-w-[1200px] mx-auto px-page-x h-16 flex items-center justify-between gap-md">
+        <span data-design-text-token="body-sm" class="font-brand text-body-sm font-bold text-on-surface tracking-wider uppercase">POKI TO PRO</span>
+        <div class="flex items-center gap-lg text-on-surface-variant">
+          <a href="https://www.linkedin.com/in/hanzala-bhoraniya/" target="_blank" rel="noopener noreferrer" data-design-text-token="body-sm" class="font-body text-body-sm hover:text-primary transition-colors">Crafted by Hanzala Bhoraniya</a>
+          <span aria-hidden="true">•</span>
+          <a href="https://github.com" target="_blank" rel="noopener noreferrer" data-design-text-token="body-sm" class="font-body text-body-sm hover:text-primary transition-colors">GitHub Repository</a>
+          <span aria-hidden="true">•</span>
+          <a href="https://t.me/timepass37" target="_blank" rel="noopener noreferrer" data-design-text-token="body-sm" class="font-body text-body-sm hover:text-primary transition-colors">Join Telegram (t.me/timepass37)</a>
+          <span aria-hidden="true">•</span>
+          <button type="button" data-design-text-token="body-sm" class="font-body text-body-sm text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">♡ Support Project</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+
+</body></html>

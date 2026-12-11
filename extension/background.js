@@ -932,7 +932,7 @@ function isDuplicateDualPathInput(packet, nowTs) {
         ? packet.seq & 0xff
         : null;
   if (sb === null) return false;
-  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}`;
+  const keySig = `${sb}|${packet.type || ''}|${packet.key || ''}|${String(packet.action || '').toUpperCase()}`;
   const prevTs = recentInputSeqTimestamps.get(keySig);
   if (typeof prevTs === 'number' && nowTs - prevTs < 15000) {
     return true;
@@ -1026,8 +1026,13 @@ async function handleControllerInputPacketAsync(packet, isFastInGameType) {
   if (packet.type === 'command') {
     const action = String(packet.action || '').toUpperCase();
     const nowCmdTs = Date.now();
-    // Deduplicate redundant P2P + Socket.IO Relay command delivery within 180ms
-    if (action === lastCommandAction && nowCmdTs - lastCommandTs < 180) {
+    // Primary seqByte dual-path deduplication (covers P2P + late Render Socket.IO Relay copy)
+    if (isDuplicateDualPathInput(packet, nowCmdTs)) {
+      return;
+    }
+    // Fallback time guard only for legacy packets without seqByte
+    const hasSeq = typeof packet.seqByte === 'number' || typeof packet.seq === 'number';
+    if (!hasSeq && action === lastCommandAction && nowCmdTs - lastCommandTs < 180) {
       return;
     }
     lastCommandAction = action;
@@ -1081,8 +1086,13 @@ async function handleControllerInputPacketAsync(packet, isFastInGameType) {
   if (packet.type === 'nav') {
     const navAction = String(packet.action || '').toUpperCase();
     const nowNavTs = Date.now();
-    // Deduplicate redundant P2P + Socket.IO Relay nav delivery within 95ms
-    if (navAction === lastNavAction && nowNavTs - lastNavTs < 95) {
+    // Primary seqByte dual-path deduplication (prevents P2P 7ms + Render Relay 200ms double-jump)
+    if (isDuplicateDualPathInput(packet, nowNavTs)) {
+      return;
+    }
+    // Fallback time guard only for legacy packets without seqByte
+    const hasSeq = typeof packet.seqByte === 'number' || typeof packet.seq === 'number';
+    if (!hasSeq && navAction === lastNavAction && nowNavTs - lastNavTs < 95) {
       return;
     }
     lastNavAction = navAction;
