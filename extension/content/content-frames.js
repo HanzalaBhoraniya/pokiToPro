@@ -10,6 +10,9 @@
  * - Dispatches calibrated PointerEvent & MouseEvent tap sequences via document.elementFromPoint
  */
 (function () {
+  if (window.__POKI_TO_PRO_FRAMES_LOADED__) {
+    return;
+  }
   // When matched via <all_urls>, only run in top-level frames on poki.* domains,
   // while remaining active inside all embedded child iframes (window !== window.top)
   if (
@@ -18,6 +21,8 @@
   ) {
     return;
   }
+  window.__POKI_TO_PRO_FRAMES_LOADED__ = true;
+  const extApi = globalThis.chrome || globalThis.browser;
 
   const KEY_MAP = {
     ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38, which: 38 },
@@ -77,8 +82,7 @@
   const MAX_SIGNATURE_CACHE = 512;
 
   function isDuplicatePacket(packet) {
-    if (packet.type === 'mouseDelta') return false;
-    // Only deduplicate packets that carry an explicit seq or timestamp
+    // Only deduplicate packets that carry an explicit monotonic seq or timestamp from background.js
     if (!packet.seq && !packet.ts) return false;
     const sig = `${packet.seq || ''}|${packet.ts || ''}|${packet.type || ''}|${packet.key || ''}|${packet.action || ''}`;
     if (processedPacketSignatures.has(sig)) {
@@ -126,6 +130,8 @@
     for (let i = 0; i < frames.length; i++) {
       const f = frames[i];
       try {
+        const cs = window.getComputedStyle ? window.getComputedStyle(f) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
         const rect = f.getBoundingClientRect();
         const area = rect.width * rect.height;
         if (rect.width >= 150 && rect.height >= 150 && area > maxArea) {
@@ -349,7 +355,9 @@
   const CURSOR_AUTO_HIDE_MS = 4000;
 
   function ensureVirtualCursor() {
-    const mountRoot = document.body || document.documentElement;
+    // Mount on document.documentElement (<html>) first so Lobby body > * CSS rules
+    // never hide the cursor and it always sits in the root stacking context at z-index 2147483647.
+    const mountRoot = document.documentElement || document.body;
     if (!mountRoot) return null;
 
     if (virtualCursor.el && document.contains(virtualCursor.el)) {
@@ -361,11 +369,11 @@
       el = document.createElement('div');
       el.id = 'p2p-virtual-cursor';
       el.style.cssText =
-        'position: fixed !important; left: 0 !important; top: 0 !important; width: 24px !important; height: 24px !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important; opacity: 1 !important; transition: opacity 0.16s ease !important; will-change: transform, opacity !important; filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.85)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9)) !important;';
+        'position: fixed !important; left: 0px !important; top: 0px !important; width: 28px !important; height: 28px !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important; visibility: visible !important; opacity: 1 !important; transition: opacity 0.16s ease !important; will-change: transform, opacity !important; filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.9)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.95)) !important;';
       el.innerHTML = `
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block !important; width:24px !important; height:24px !important;">
-          <path d="M3 2L19.5 11.5L12 13.6L15.5 20.5L12.6 21.8L9.1 14.9L3 19.6V2Z" fill="#FFFFFF" stroke="#00E5FF" stroke-width="2" stroke-linejoin="round"/>
-          <circle cx="5.5" cy="5.5" r="1.8" fill="#00E5FF"/>
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block !important; visibility:visible !important; width:28px !important; height:28px !important;">
+          <path d="M4 3L22 13.5L13.5 15.8L17.5 23.5L14.2 25L10.2 17.3L4 22.5V3Z" fill="#FFFFFF" stroke="#00E5FF" stroke-width="2.2" stroke-linejoin="round"/>
+          <circle cx="6.5" cy="6.5" r="2" fill="#00E5FF"/>
         </svg>
       `;
       mountRoot.appendChild(el);
@@ -377,10 +385,16 @@
   }
 
   function revealVirtualCursorAt(clientX, clientY) {
+    // Always render the visible cursor overlay in window.top (or inside a frame that entered DOM fullscreen)
+    const activeFullscreenEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (window !== window.top && !activeFullscreenEl) {
+      return;
+    }
     const el = ensureVirtualCursor();
     if (!el) return;
     const scale = virtualCursor.isLeftDown || virtualCursor.isRightDown ? 0.88 : 1;
     el.style.setProperty('display', 'block', 'important');
+    el.style.setProperty('visibility', 'visible', 'important');
     el.style.setProperty('opacity', '1', 'important');
     el.style.setProperty(
       'transform',
@@ -400,24 +414,32 @@
     }, CURSOR_AUTO_HIDE_MS);
   }
 
-  function resolveActiveMouseViewport(packet, isCrossFrameForwarded = false) {
+  function resolveActiveMouseViewport(packet) {
     const canvas = getPrimaryGameCanvas();
     const childFrames = getAllChildIframes();
     const primaryChildFrame = getPrimaryChildIframe(childFrames);
+    const isLobbyMode =
+      window === window.top &&
+      document.documentElement.getAttribute('data-poki-pro-mode') === 'lobby';
 
-    // If this frame is an outer container hosting a visible child game iframe and no direct >=100x100 canvas,
-    // forward the mouse packet directly into the primary child game iframe and let the inner frame render the cursor.
-    if (!canvas && primaryChildFrame) {
+    // If this frame hosts a visible child game iframe and no direct >=100x100 canvas (and is not the TV Lobby),
+    // forward the mouse packet down into the primary child game iframe (supporting multi-hop wrapper iframes).
+    if (!isLobbyMode && !canvas && primaryChildFrame) {
       try {
         primaryChildFrame.focus();
-        if (packet && !isCrossFrameForwarded && primaryChildFrame.contentWindow) {
+        if (packet && primaryChildFrame.contentWindow) {
           primaryChildFrame.contentWindow.postMessage(
             { __pokiToProMouse: true, packet },
             '*'
           );
         }
       } catch (_e) {}
-      return null;
+
+      // In child wrapper iframes (e.g. games.poki.com outer shell), let the inner leaf frame dispatch events
+      // while window.top ALWAYS continues below so #p2p-virtual-cursor is rendered on top of the screen!
+      if (window !== window.top) {
+        return null;
+      }
     }
 
     // Skip tiny 0x0 or 1x1 hidden analytics/consent subframes
@@ -429,18 +451,28 @@
       }
     }
 
-    let rect = canvas ? canvas.getBoundingClientRect() : null;
+    let rect = null;
+    if (canvas) {
+      rect = canvas.getBoundingClientRect();
+    } else if (!isLobbyMode && primaryChildFrame) {
+      rect = primaryChildFrame.getBoundingClientRect();
+    }
     if (!rect || rect.width <= 0 || rect.height <= 0) {
       rect = {
         left: 0,
         top: 0,
-        width: window.innerWidth || document.documentElement?.clientWidth || 800,
-        height: window.innerHeight || document.documentElement?.clientHeight || 600
+        width: window.innerWidth || document.documentElement?.clientWidth || 1280,
+        height: window.innerHeight || document.documentElement?.clientHeight || 720
       };
     }
     if (rect.width <= 0 || rect.height <= 0) return null;
 
-    return { canvas, rect };
+    return {
+      canvas,
+      rect,
+      primaryChildFrame,
+      isTopWrapper: Boolean(window === window.top && !isLobbyMode && !canvas && primaryChildFrame)
+    };
   }
 
   function getMouseButtonsBitmask() {
@@ -481,10 +513,10 @@
     } catch (_e) {}
   }
 
-  function handleMouseDeltaPacket(packet, isCrossFrameForwarded = false) {
-    const ctx = resolveActiveMouseViewport(packet, isCrossFrameForwarded);
+  function handleMouseDeltaPacket(packet) {
+    const ctx = resolveActiveMouseViewport(packet);
     if (!ctx) return;
-    const { canvas, rect } = ctx;
+    const { canvas, rect, isTopWrapper } = ctx;
 
     const dx = Number(packet.dx) || 0;
     const dy = Number(packet.dy) || 0;
@@ -507,9 +539,16 @@
 
     revealVirtualCursorAt(clientX, clientY);
 
+    // If this is the top-frame wrapper over a child game iframe, only dispatch DOM events in the top frame
+    // when the cursor is hovering a top-frame element (not the <iframe> itself).
+    const rawHit = document.elementFromPoint(clientX, clientY);
+    if (isTopWrapper && (!rawHit || rawHit.tagName === 'IFRAME')) {
+      return;
+    }
+
     const hitTarget =
       canvas ||
-      document.elementFromPoint(clientX, clientY) ||
+      rawHit ||
       document.body ||
       document.documentElement;
     if (!hitTarget) return;
@@ -538,10 +577,10 @@
     }
   }
 
-  function handleMouseActionPacket(packet, isCrossFrameForwarded = false) {
-    const ctx = resolveActiveMouseViewport(packet, isCrossFrameForwarded);
+  function handleMouseActionPacket(packet) {
+    const ctx = resolveActiveMouseViewport(packet);
     if (!ctx) return;
-    const { canvas, rect } = ctx;
+    const { canvas, rect, isTopWrapper } = ctx;
 
     const action = String(packet.action || '');
     const clientX = Math.round(rect.left + rect.width * virtualCursor.x);
@@ -549,10 +588,33 @@
     const screenX = (window.screenX || 0) + clientX;
     const screenY = (window.screenY || 0) + clientY;
 
+    if (action === 'leftDown' || action === 'leftClick') {
+      virtualCursor.isLeftDown = true;
+    } else if (action === 'leftUp') {
+      virtualCursor.isLeftDown = false;
+    } else if (action === 'rightDown' || action === 'rightClick') {
+      virtualCursor.isRightDown = true;
+    } else if (action === 'rightUp') {
+      virtualCursor.isRightDown = false;
+    }
+
     revealVirtualCursorAt(clientX, clientY);
 
+    if (action === 'leftClick' || action === 'rightClick') {
+      setTimeout(() => {
+        if (action === 'leftClick') virtualCursor.isLeftDown = false;
+        if (action === 'rightClick') virtualCursor.isRightDown = false;
+        revealVirtualCursorAt(clientX, clientY);
+      }, 35);
+    }
+
+    const rawHit = document.elementFromPoint(clientX, clientY);
+    if (isTopWrapper && (!rawHit || rawHit.tagName === 'IFRAME')) {
+      return;
+    }
+
     const hitTarget =
-      document.elementFromPoint(clientX, clientY) ||
+      rawHit ||
       canvas ||
       document.body ||
       document.documentElement;
@@ -602,8 +664,6 @@
     };
 
     if (action === 'leftDown') {
-      virtualCursor.isLeftDown = true;
-      revealVirtualCursorAt(clientX, clientY);
       dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 0,
@@ -613,8 +673,6 @@
     }
 
     if (action === 'leftUp') {
-      virtualCursor.isLeftDown = false;
-      revealVirtualCursorAt(clientX, clientY);
       const upInit = {
         ...baseInit,
         button: 0,
@@ -631,16 +689,12 @@
     }
 
     if (action === 'leftClick') {
-      virtualCursor.isLeftDown = true;
-      revealVirtualCursorAt(clientX, clientY);
       dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 0,
         buttons: getMouseButtonsBitmask() || 1
       });
       setTimeout(() => {
-        virtualCursor.isLeftDown = false;
-        revealVirtualCursorAt(clientX, clientY);
         const upTarget = document.elementFromPoint(clientX, clientY) || hitTarget;
         const upInit = {
           ...baseInit,
@@ -662,8 +716,6 @@
     }
 
     if (action === 'rightDown') {
-      virtualCursor.isRightDown = true;
-      revealVirtualCursorAt(clientX, clientY);
       dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 2,
@@ -673,8 +725,6 @@
     }
 
     if (action === 'rightUp') {
-      virtualCursor.isRightDown = false;
-      revealVirtualCursorAt(clientX, clientY);
       const upInit = {
         ...baseInit,
         button: 2,
@@ -691,16 +741,12 @@
     }
 
     if (action === 'rightClick') {
-      virtualCursor.isRightDown = true;
-      revealVirtualCursorAt(clientX, clientY);
       dispatchActionTargets('pointerdown', 'mousedown', {
         ...baseInit,
         button: 2,
         buttons: getMouseButtonsBitmask() || 2
       });
       setTimeout(() => {
-        virtualCursor.isRightDown = false;
-        revealVirtualCursorAt(clientX, clientY);
         const upTarget = document.elementFromPoint(clientX, clientY) || hitTarget;
         const upInit = {
           ...baseInit,
@@ -873,15 +919,15 @@
     }
   }
 
-  // 1. Direct Persistent chrome.runtime.Port Fast Lane ('poki-frame-fast')
+  // 1. Direct Persistent extApi.runtime.Port Fast Lane ('poki-frame-fast')
   let fastPort = null;
 
   function connectFrameFastPort() {
-    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.connect) {
+    if (!extApi || !extApi.runtime || !extApi.runtime.connect) {
       return;
     }
     try {
-      fastPort = chrome.runtime.connect({ name: 'poki-frame-fast' });
+      fastPort = extApi.runtime.connect({ name: 'poki-frame-fast' });
       fastPort.onMessage.addListener((msg) => {
         if (msg && msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
           processInputPacket(msg.packet);
@@ -899,8 +945,8 @@
   connectFrameFastPort();
 
   // 2. Fallback message listener from background.js (all_frames)
-  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((msg) => {
+  if (extApi && extApi.runtime && extApi.runtime.onMessage) {
+    extApi.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
         processInputPacket(msg.packet);
       }
@@ -912,11 +958,7 @@
     const data = event.data;
     if (!data) return;
     if (data.__pokiToProMouse && data.packet) {
-      if (data.packet.type === 'mouseDelta') {
-        handleMouseDeltaPacket(data.packet, true);
-      } else if (data.packet.type === 'mouseAction') {
-        handleMouseActionPacket(data.packet, true);
-      }
+      processInputPacket(data.packet);
       return;
     }
     if (data.source === 'POKI_TO_PRO_HOST' && data.type === 'INJECT_GAME_INPUT') {

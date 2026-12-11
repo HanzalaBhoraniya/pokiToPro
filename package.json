@@ -6,10 +6,11 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "node server/server.js",
-    "build": "vite build",
+    "build": "vite build && node scripts/package-extension.js",
     "preview": "node server/server.js",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "package:ext": "node scripts/package-extension.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -7,6 +7,12 @@
  */
 importScripts('config.js');
 
+const extApi = globalThis.chrome || globalThis.browser;
+const DEFAULT_SERVER_URL =
+  (globalThis.POKI_PRO_CONFIG &&
+    (globalThis.POKI_PRO_CONFIG.DEFAULT_SERVER_URL || globalThis.POKI_PRO_CONFIG.SERVER_URL)) ||
+  'https://pokitopro.onrender.com';
+
 const OFFSCREEN_URL = 'offscreen.html';
 let lockedTabId = null;
 let consoleModeEnabled = true;
@@ -36,11 +42,15 @@ function postFastGameInput(targetTabId, messageObj) {
   if (targetTabId === null) return;
 
   let deliveredToAnyPort = false;
+  let deliveredToTopFrame = false;
   for (const port of activeFramePorts) {
     if (port._tabId === targetTabId) {
       try {
         port.postMessage(messageObj);
         deliveredToAnyPort = true;
+        if (port._frameId === 0) {
+          deliveredToTopFrame = true;
+        }
       } catch (_e) {
         activeFramePorts.delete(port);
       }
@@ -51,18 +61,21 @@ function postFastGameInput(targetTabId, messageObj) {
     try {
       lockedFramePort.postMessage(messageObj);
       deliveredToAnyPort = true;
+      if (lockedFramePort._frameId === 0) {
+        deliveredToTopFrame = true;
+      }
     } catch (_e) {
       lockedFramePort = null;
     }
   }
 
-  // Only fall back to chrome.tabs.sendMessage when no fast-lane port is connected yet
-  if (!deliveredToAnyPort) {
-    chrome.tabs.sendMessage(targetTabId, messageObj).catch(() => {});
+  // Always fall back to extApi.tabs.sendMessage if the top frame (frameId === 0) did not receive via Port
+  if (!deliveredToAnyPort || !deliveredToTopFrame) {
+    extApi.tabs.sendMessage(targetTabId, messageObj).catch(() => {});
   }
 }
 
-chrome.runtime.onConnect.addListener((port) => {
+extApi.runtime.onConnect.addListener((port) => {
   if (!port) return;
 
   if (port.name === 'poki-offscreen-fast') {
@@ -71,6 +84,8 @@ chrome.runtime.onConnect.addListener((port) => {
       if (!msg) return;
       if (msg.type === 'CONTROLLER_INPUT' && msg.packet) {
         handleControllerInputPacket(msg.packet);
+      } else if (msg.type === 'OFFSCREEN_TELEMETRY') {
+        handleOffscreenTelemetryMessage(msg);
       } else if (msg.type === 'CONTROLLER_CONNECTION_CHANGED') {
         initReadyPromise.then(() => {
           handleControllerConnectionChanged(Boolean(msg.connected));
@@ -88,12 +103,15 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === 'poki-frame-fast') {
     const senderTab = port.sender && port.sender.tab ? port.sender.tab : null;
     const tabId = senderTab ? senderTab.id : null;
-    const tabUrl = senderTab ? senderTab.url : '';
+    const tabUrl = (senderTab && senderTab.url) || (port.sender && port.sender.url) || '';
     if (tabId === null || (!isPokiUrl(tabUrl) && tabId !== lockedTabId)) {
       try {
         port.disconnect();
       } catch (_e) {}
       return;
+    }
+    if (lockedTabId === null && isPokiUrl(tabUrl)) {
+      lockedTabId = tabId;
     }
     const frameId =
       port.sender && typeof port.sender.frameId === 'number' ? port.sender.frameId : 0;
@@ -126,8 +144,8 @@ let hostSessionState = {
 };
 
 const sessionStore =
-  (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.session) ||
-  chrome.storage.local;
+  (extApi && extApi.storage && extApi.storage.session) ||
+  extApi.storage.local;
 
 async function persistSessionState() {
   try {
@@ -296,14 +314,14 @@ async function syncLiveGamesCatalog() {
   await loadBundledGamesCatalog();
   const serverUrl =
     (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
-    'http://localhost:3000';
+    DEFAULT_SERVER_URL;
   try {
     const res = await fetch(`${serverUrl}/games.json`, { cache: 'no-store' });
     if (res.ok) {
       const games = await res.json();
       if (Array.isArray(games) && games.length > 0) {
         knownGamesCatalog = games;
-        await chrome.storage.local.set({ cachedGames: games });
+        await extApi.storage.local.set({ cachedGames: games });
       }
     }
   } catch (_err) {
@@ -316,14 +334,33 @@ async function syncLiveGamesCatalog() {
 // ----------------------------------------------------------------------------
 async function ensureOffscreenDocument() {
   try {
-    const offscreenFullUrl = chrome.runtime.getURL(OFFSCREEN_URL);
-    if (chrome.runtime.getContexts) {
-      const existingContexts = await chrome.runtime.getContexts({
+    if (!extApi || !extApi.offscreen || !extApi.offscreen.createDocument) {
+      return;
+    }
+
+    const offscreenFullUrl = extApi.runtime.getURL(OFFSCREEN_URL);
+    if (typeof extApi.runtime.getContexts === 'function') {
+      const existingContexts = await extApi.runtime.getContexts({
         contextTypes: ['OFFSCREEN_DOCUMENT'],
         documentUrls: [offscreenFullUrl]
       });
       if (existingContexts.length > 0) {
-        chrome.runtime
+        extApi.runtime
+          .sendMessage({
+            target: 'offscreen',
+            type: 'REQUEST_OFFSCREEN_TELEMETRY'
+          })
+          .catch(() => {});
+        return;
+      }
+    } else if (
+      typeof clients !== 'undefined' &&
+      clients &&
+      typeof clients.matchAll === 'function'
+    ) {
+      const matchedClients = await clients.matchAll();
+      if (matchedClients.some((c) => c && c.url === offscreenFullUrl)) {
+        extApi.runtime
           .sendMessage({
             target: 'offscreen',
             type: 'REQUEST_OFFSCREEN_TELEMETRY'
@@ -338,7 +375,7 @@ async function ensureOffscreenDocument() {
       return;
     }
 
-    creatingOffscreenPromise = chrome.offscreen.createDocument({
+    creatingOffscreenPromise = extApi.offscreen.createDocument({
       url: OFFSCREEN_URL,
       reasons: ['WEB_RTC', 'BLOBS'],
       justification:
@@ -349,7 +386,7 @@ async function ensureOffscreenDocument() {
     if (!String(err?.message || '').includes('Only a single offscreen')) {
       console.warn('[Background] Offscreen creation warning:', err);
     } else {
-      chrome.runtime
+      extApi.runtime
         .sendMessage({
           target: 'offscreen',
           type: 'REQUEST_OFFSCREEN_TELEMETRY'
@@ -681,14 +718,69 @@ function activateLockedTabSession(senderTabId, senderTab, msgUrl) {
     session: hostSessionState,
     serverUrl:
       (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
-      'http://localhost:3000'
+      DEFAULT_SERVER_URL
   };
+}
+
+function handleOffscreenTelemetryMessage(msg) {
+  initReadyPromise.then(() => {
+    const prevConnected = Boolean(hostSessionState.controllerConnected);
+    const prevRoom = hostSessionState.roomCode;
+    const prevMode = hostSessionState.transportMode;
+    const nextConnected =
+      typeof msg.controllerConnected === 'boolean'
+        ? msg.controllerConnected
+        : prevConnected;
+
+    hostSessionState = {
+      ...hostSessionState,
+      roomCode: msg.roomCode || hostSessionState.roomCode,
+      controllerConnected: nextConnected,
+      transportMode: msg.transportMode || hostSessionState.transportMode,
+      rttMs:
+        typeof msg.rttMs === 'number'
+          ? msg.rttMs
+          : msg.rttMs === null
+            ? null
+            : hostSessionState.rttMs
+    };
+
+    if (nextConnected) {
+      clearDisconnectGraceTimer(true);
+    } else if (prevConnected && !nextConnected) {
+      handleControllerConnectionChanged(false);
+    }
+
+    // Only write to chrome.storage.session when discrete state changes, not on every 120ms RTT tick
+    if (
+      prevConnected !== nextConnected ||
+      prevRoom !== hostSessionState.roomCode ||
+      prevMode !== hostSessionState.transportMode
+    ) {
+      persistSessionState();
+    }
+
+    if (lockedTabId !== null && consoleModeEnabled) {
+      const payload = {
+        type: 'TV_TELEMETRY_UPDATE',
+        session: hostSessionState
+      };
+      for (const port of activeFramePorts) {
+        if (port._tabId === lockedTabId) {
+          try {
+            port.postMessage(payload);
+          } catch (_e) {}
+        }
+      }
+      extApi.tabs.sendMessage(lockedTabId, payload).catch(() => {});
+    }
+  });
 }
 
 // ----------------------------------------------------------------------------
 // 5. Central Message Hub (Offscreen <-> Background <-> Content Scripts)
 // ----------------------------------------------------------------------------
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+extApi.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
 
   if (msg.type === 'OFFSCREEN_KEEPALIVE') {
@@ -719,8 +811,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
       }
 
-      chrome.tabs.get(lockedTabId, (existingTab) => {
-        if (chrome.runtime.lastError || !existingTab || !isPokiUrl(existingTab.url)) {
+      extApi.tabs.get(lockedTabId, (existingTab) => {
+        if (extApi.runtime.lastError || !existingTab || !isPokiUrl(existingTab.url)) {
           sendResponse(activateLockedTabSession(senderTabId, sender.tab, msg.url));
         } else {
           sendResponse({
@@ -741,7 +833,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({
         serverUrl:
           (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
-          'http://localhost:3000',
+          DEFAULT_SERVER_URL,
         roomCode:
           hostSessionState.roomCode && hostSessionState.roomCode !== '----'
             ? hostSessionState.roomCode
@@ -758,29 +850,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // C. Offscreen document broadcasting connection/room telemetry updates
   if (msg.type === 'OFFSCREEN_TELEMETRY') {
-    initReadyPromise.then(() => {
-      const prevConnected = Boolean(hostSessionState.controllerConnected);
-      const nextConnected = Boolean(msg.controllerConnected);
-      hostSessionState = {
-        ...hostSessionState,
-        roomCode: msg.roomCode || hostSessionState.roomCode,
-        controllerConnected: nextConnected,
-        transportMode: msg.transportMode || hostSessionState.transportMode,
-        rttMs: typeof msg.rttMs === 'number' ? msg.rttMs : hostSessionState.rttMs
-      };
-      persistSessionState();
-
-      if (prevConnected !== nextConnected) {
-        handleControllerConnectionChanged(nextConnected);
-      } else if (lockedTabId !== null) {
-        chrome.tabs
-          .sendMessage(lockedTabId, {
-            type: 'TV_TELEMETRY_UPDATE',
-            session: hostSessionState
-          })
-          .catch(() => {});
-      }
-    });
+    handleOffscreenTelemetryMessage(msg);
     return false;
   }
 

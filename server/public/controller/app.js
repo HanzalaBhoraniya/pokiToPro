@@ -2197,6 +2197,8 @@
       });
 
       if (activeTouches.size === 1) {
+        // Immediately reveal the Virtual PC Cursor on touch-down even before finger movement
+        transport.sendInput({ type: 'mouseDelta', dx: 0, dy: 0 });
         const isDoubleTapHold = now - lastSingleTapEndTs <= 260;
         singleGesture = {
           pointerId: e.pointerId,

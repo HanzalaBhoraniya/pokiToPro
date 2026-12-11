@@ -265,19 +265,28 @@
     }
 
     /**
-     * Fast 5-sample one-way latency estimator using the P25 (25th percentile) of the last 5 samples
-     * (`Math.max(1, Math.round(p25Rtt * 0.5))`) so transient Wi-Fi/GC spikes never skew single-digit latency.
+     * Live responsive one-way latency estimator:
+     * Updates immediately on every ping sample (`0.8 * latestOneWay + 0.2 * prev`)
+     * with 0.1ms precision for single-digit latencies (<10ms).
      */
     _recordRttSample(rawRttMs) {
-      const cleanRtt = Math.max(1, Number(rawRttMs) || 1);
-      this.rttSamples.push(cleanRtt);
+      const cleanRtt = Math.max(0.6, Number(rawRttMs) || 1);
+      const liveOneWay = Math.max(0.4, cleanRtt * 0.5);
+      this.rttSamples.push(liveOneWay);
       if (this.rttSamples.length > RTT_WINDOW_SIZE) {
         this.rttSamples.shift();
       }
-      const sorted = this.rttSamples.slice().sort((a, b) => a - b);
-      const p25Index = Math.max(0, Math.floor((sorted.length - 1) * 0.25));
-      const p25Rtt = sorted[p25Index];
-      this.rttMs = Math.max(1, Math.round(p25Rtt * 0.5));
+      const prev = typeof this.rttMs === 'number' && Number.isFinite(this.rttMs) ? this.rttMs : liveOneWay;
+      const blended = liveOneWay * 0.8 + prev * 0.2;
+      let nextVal =
+        blended < 10 ? Math.max(0.5, Math.round(blended * 10) / 10) : Math.round(blended);
+      if (nextVal === this.rttMs && nextVal < 10) {
+        const rawTenth = Math.round(liveOneWay * 10) / 10;
+        if (rawTenth !== nextVal && rawTenth >= 0.5) {
+          nextVal = rawTenth;
+        }
+      }
+      this.rttMs = nextVal;
       return this.rttMs;
     }
 
@@ -905,12 +914,17 @@
       }
 
       const now = performance.now();
-      if (this.dataChannel && this.dataChannel.readyState === 'open') {
+      const hasOpenP2P = Boolean(this.dataChannel && this.dataChannel.readyState === 'open');
+      if (hasOpenP2P) {
         // Bug #13 fix: allocate fresh 2-byte Uint8Array([OP_PING, seqByte])
         const seqByte = (this.pingSeqByte = (this.pingSeqByte + 1) & 0xff);
         this.pingTimestamps[seqByte] = now;
         this._sendBinaryDataChannel(new Uint8Array([OP_PING, seqByte]), true);
-      } else if (
+      }
+
+      const p2pHealthy = hasOpenP2P && now - this.lastP2PPongTs < 1800;
+      if (
+        !p2pHealthy &&
         this.socket &&
         this.socket.connected &&
         now - this.lastRelayPingTs >= RELAY_MIN_PING_INTERVAL_MS

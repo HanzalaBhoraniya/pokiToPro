@@ -8,9 +8,11 @@
  * - Handles D-Pad navigation (UP, DOWN, LEFT, RIGHT, OK) and Fullscreen/Audio unlock
  */
 (function () {
+  const extApi = globalThis.chrome || globalThis.browser;
   const SERVER_URL =
-    (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
-    'http://localhost:3000';
+    (globalThis.POKI_PRO_CONFIG &&
+      (globalThis.POKI_PRO_CONFIG.SERVER_URL || globalThis.POKI_PRO_CONFIG.DEFAULT_SERVER_URL)) ||
+    'https://pokitopro.onrender.com';
 
   function isGameStagePath(pathname) {
     return /\/g\/[^/]+/.test(pathname || '');
@@ -345,7 +347,7 @@
   async function loadGamesCatalog() {
     // 1. Instant 0ms fallback-games.json bundled in extension
     try {
-      const localUrl = chrome.runtime.getURL('data/fallback-games.json');
+      const localUrl = extApi.runtime.getURL('data/fallback-games.json');
       const res = await fetch(localUrl);
       if (res.ok) {
         const data = await res.json();
@@ -356,9 +358,9 @@
       }
     } catch (_e) {}
 
-    // 2. Check chrome.storage.local cache
+    // 2. Check extApi.storage.local cache
     try {
-      const stored = await chrome.storage.local.get(['cachedGames']);
+      const stored = await extApi.storage.local.get(['cachedGames']);
       if (Array.isArray(stored.cachedGames) && stored.cachedGames.length > 0) {
         gamesCatalog = stored.cachedGames;
         renderGameGrid();
@@ -372,7 +374,7 @@
         const liveData = await liveRes.json();
         if (Array.isArray(liveData) && liveData.length > 0) {
           gamesCatalog = liveData;
-          chrome.storage.local.set({ cachedGames: liveData });
+          extApi.storage.local.set({ cachedGames: liveData });
           renderGameGrid();
         }
       }
@@ -418,7 +420,7 @@
             <div class="p2p-dock-room" id="p2p-dock-room">ROOM: ----</div>
             <div class="p2p-dock-status" id="p2p-dock-status">
               <span class="p2p-status-dot"></span>
-              <span id="p2p-dock-status-text">Waking Relay...</span>
+              <span id="p2p-dock-status-text">Waking console server...</span>
             </div>
           </div>
         </div>
@@ -442,15 +444,22 @@
     const unlockGate = document.getElementById('p2p-unlock-gate');
     const isAlreadyFullscreen =
       Boolean(sessionTelemetry.tvFullscreenActive) ||
+      Boolean(document.fullscreenElement || document.webkitFullscreenElement) ||
       window.innerHeight >= window.screen.height - 4;
     if (unlockGate && isAlreadyFullscreen) {
       unlockGate.style.display = 'none';
     }
 
     const handleUnlockClick = () => {
-      chrome.runtime.sendMessage({ type: 'ENTER_TV_FULLSCREEN' }, () => {
-        if (chrome.runtime.lastError && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
+      extApi.runtime.sendMessage({ type: 'ENTER_TV_FULLSCREEN' }, () => {
+        const hasDomFullscreen = Boolean(
+          document.fullscreenElement || document.webkitFullscreenElement
+        );
+        const reqFs =
+          document.documentElement.requestFullscreen ||
+          document.documentElement.webkitRequestFullscreen;
+        if (extApi.runtime.lastError && !hasDomFullscreen && typeof reqFs === 'function') {
+          Promise.resolve(reqFs.call(document.documentElement)).catch(() => {});
         }
       });
       if (unlockGate) {
@@ -495,7 +504,7 @@
     if (sessionTelemetry.controllerConnected) {
       dockEl.classList.add('is-paired');
       if (kickerEl) kickerEl.textContent = 'CONTROLLER PAIRED';
-      const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '--ms';
+      const ms = formatLiveLatencyMs(sessionTelemetry.rttMs);
       if (sessionTelemetry.transportMode === 'p2p') {
         statusWrapEl.classList.add('status-p2p');
         statusTextEl.textContent = `P2P • ${ms}`;
@@ -510,9 +519,17 @@
         statusWrapEl.classList.add('status-ready');
         statusTextEl.textContent = 'Ready for Controller';
       } else {
-        statusTextEl.textContent = 'Waking Relay...';
+        statusTextEl.textContent = 'Waking console server...';
       }
     }
+  }
+
+  function formatLiveLatencyMs(rtt) {
+    if (typeof rtt !== 'number' || !Number.isFinite(rtt)) return '--ms';
+    if (rtt < 10) {
+      return `${rtt.toFixed(1)}ms`;
+    }
+    return `${Math.round(rtt)}ms`;
   }
 
   function escapeHtml(str) {
@@ -637,7 +654,7 @@
   function launchSelectedGame() {
     const game = gamesCatalog[selectedIndex];
     if (!game) return;
-    chrome.runtime.sendMessage({
+    extApi.runtime.sendMessage({
       type: 'LAUNCH_GAME',
       game
     });
@@ -671,22 +688,31 @@
 
   function mountStageUI() {
     if (document.getElementById('poki-pro-stage-pill')) return;
+    const mountTarget = document.body || document.documentElement;
+    if (!mountTarget) return;
     const pill = document.createElement('div');
     pill.id = 'poki-pro-stage-pill';
     pill.innerHTML = `
       <span class="p2p-status-dot" style="background:#10B981;box-shadow:0 0 8px #10B981"></span>
       <span id="poki-pro-stage-text">P2P • --ms</span>
     `;
-    document.body.appendChild(pill);
+    mountTarget.appendChild(pill);
     updateStagePill();
   }
 
   function updateStagePill() {
+    if (
+      !document.getElementById('poki-pro-stage-pill') &&
+      (isGameStagePath(window.location.pathname) ||
+        document.documentElement.getAttribute('data-poki-pro-mode') === 'stage')
+    ) {
+      mountStageUI();
+    }
     const pill = document.getElementById('poki-pro-stage-pill');
     const txt = document.getElementById('poki-pro-stage-text');
     if (!pill || !txt) return;
 
-    const ms = typeof sessionTelemetry.rttMs === 'number' ? `${sessionTelemetry.rttMs}ms` : '--ms';
+    const ms = formatLiveLatencyMs(sessionTelemetry.rttMs);
     if (sessionTelemetry.transportMode === 'relay') {
       pill.style.borderColor = 'rgba(245, 158, 11, 0.45)';
       pill.style.color = '#F59E0B';
@@ -742,21 +768,186 @@
   }
 
   // --------------------------------------------------------------------------
+  // Top-Frame Virtual Cursor & Input Relay Fallback (active if content-frames.js
+  // is not loaded in the top frame yet, e.g. before extension manifest reload)
+  // --------------------------------------------------------------------------
+  const topFallbackCursor = {
+    x: 0.5,
+    y: 0.5,
+    isLeftDown: false,
+    isRightDown: false,
+    hideTimer: null
+  };
+
+  function ensureTopFallbackCursorEl() {
+    const mountRoot = document.documentElement || document.body;
+    if (!mountRoot) return null;
+    let el = document.getElementById('p2p-virtual-cursor');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'p2p-virtual-cursor';
+      el.style.cssText =
+        'position: fixed !important; left: 0px !important; top: 0px !important; width: 28px !important; height: 28px !important; pointer-events: none !important; z-index: 2147483647 !important; display: block !important; visibility: visible !important; opacity: 1 !important; transition: opacity 0.16s ease !important; will-change: transform, opacity !important; filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.9)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.95)) !important;';
+      el.innerHTML = `
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block !important; visibility:visible !important; width:28px !important; height:28px !important;">
+          <path d="M4 3L22 13.5L13.5 15.8L17.5 23.5L14.2 25L10.2 17.3L4 22.5V3Z" fill="#FFFFFF" stroke="#00E5FF" stroke-width="2.2" stroke-linejoin="round"/>
+          <circle cx="6.5" cy="6.5" r="2" fill="#00E5FF"/>
+        </svg>
+      `;
+      mountRoot.appendChild(el);
+    } else if (!document.contains(el)) {
+      mountRoot.appendChild(el);
+    }
+    return el;
+  }
+
+  function revealTopFallbackCursor(clientX, clientY) {
+    const el = ensureTopFallbackCursorEl();
+    if (!el) return;
+    const scale = topFallbackCursor.isLeftDown || topFallbackCursor.isRightDown ? 0.88 : 1;
+    el.style.setProperty('display', 'block', 'important');
+    el.style.setProperty('visibility', 'visible', 'important');
+    el.style.setProperty('opacity', '1', 'important');
+    el.style.setProperty(
+      'transform',
+      `translate3d(${Math.round(clientX)}px, ${Math.round(clientY)}px, 0) scale(${scale})`,
+      'important'
+    );
+    if (topFallbackCursor.hideTimer) {
+      clearTimeout(topFallbackCursor.hideTimer);
+    }
+    topFallbackCursor.hideTimer = setTimeout(() => {
+      const cur = document.getElementById('p2p-virtual-cursor');
+      if (cur) cur.style.setProperty('opacity', '0', 'important');
+    }, 4000);
+  }
+
+  function handleTopFallbackInputPacket(packet) {
+    if (window.__POKI_TO_PRO_FRAMES_LOADED__ || !packet || typeof packet !== 'object') {
+      return;
+    }
+
+    // Forward packet down to any child game iframes
+    const iframes = document.querySelectorAll('iframe');
+    iframes.forEach((f) => {
+      try {
+        if (f.contentWindow) {
+          f.contentWindow.postMessage(
+            { source: 'POKI_TO_PRO_HOST', type: 'INJECT_GAME_INPUT', packet },
+            '*'
+          );
+          if (packet.type === 'mouseDelta' || packet.type === 'mouseAction') {
+            f.contentWindow.postMessage({ __pokiToProMouse: true, packet }, '*');
+          }
+        }
+      } catch (_e) {}
+    });
+
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 720;
+
+    if (packet.type === 'mouseDelta') {
+      const moveX = Math.round((Number(packet.dx) || 0) * 2.2);
+      const moveY = Math.round((Number(packet.dy) || 0) * 2.2);
+      topFallbackCursor.x = Math.max(0, Math.min(1, topFallbackCursor.x + moveX / Math.max(200, vw)));
+      topFallbackCursor.y = Math.max(0, Math.min(1, topFallbackCursor.y + moveY / Math.max(200, vh)));
+      const clientX = Math.round(vw * topFallbackCursor.x);
+      const clientY = Math.round(vh * topFallbackCursor.y);
+      revealTopFallbackCursor(clientX, clientY);
+      return;
+    }
+
+    if (packet.type === 'mouseAction') {
+      const action = String(packet.action || '');
+      const clientX = Math.round(vw * topFallbackCursor.x);
+      const clientY = Math.round(vh * topFallbackCursor.y);
+      if (action === 'leftDown' || action === 'leftClick') topFallbackCursor.isLeftDown = true;
+      if (action === 'leftUp') topFallbackCursor.isLeftDown = false;
+      if (action === 'rightDown' || action === 'rightClick') topFallbackCursor.isRightDown = true;
+      if (action === 'rightUp') topFallbackCursor.isRightDown = false;
+      revealTopFallbackCursor(clientX, clientY);
+
+      const hitTarget = document.elementFromPoint(clientX, clientY);
+      if (hitTarget && hitTarget.tagName !== 'IFRAME') {
+        const evInit = {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: window,
+          clientX,
+          clientY,
+          button: action.startsWith('right') ? 2 : 0,
+          buttons: action.includes('Down') || action.includes('Click') ? 1 : 0
+        };
+        if (action === 'leftDown') {
+          hitTarget.dispatchEvent(new PointerEvent('pointerdown', { ...evInit, pointerId: 1, isPrimary: true }));
+          hitTarget.dispatchEvent(new MouseEvent('mousedown', evInit));
+        } else if (action === 'leftUp') {
+          hitTarget.dispatchEvent(new PointerEvent('pointerup', { ...evInit, pointerId: 1, isPrimary: true }));
+          hitTarget.dispatchEvent(new MouseEvent('mouseup', evInit));
+          hitTarget.dispatchEvent(new MouseEvent('click', evInit));
+        } else if (action === 'leftClick') {
+          hitTarget.dispatchEvent(new PointerEvent('pointerdown', { ...evInit, pointerId: 1, isPrimary: true }));
+          hitTarget.dispatchEvent(new MouseEvent('mousedown', evInit));
+          setTimeout(() => {
+            topFallbackCursor.isLeftDown = false;
+            revealTopFallbackCursor(clientX, clientY);
+            const upInit = { ...evInit, buttons: 0 };
+            hitTarget.dispatchEvent(new PointerEvent('pointerup', { ...upInit, pointerId: 1, isPrimary: true }));
+            hitTarget.dispatchEvent(new MouseEvent('mouseup', upInit));
+            hitTarget.dispatchEvent(new MouseEvent('click', upInit));
+          }, 35);
+        }
+      }
+    }
+  }
+
+  function applyIncomingTelemetrySession(session) {
+    if (!session || typeof session !== 'object') return;
+    sessionTelemetry = {
+      ...sessionTelemetry,
+      ...session
+    };
+    if (sessionTelemetry.controllerConnected) {
+      hideDisconnectCountdownBanner();
+    }
+    renderPairingDock();
+    updateStagePill();
+  }
+
+  (function connectTopFallbackFastPort() {
+    if (!extApi || !extApi.runtime || !extApi.runtime.connect) {
+      return;
+    }
+    try {
+      const port = extApi.runtime.connect({ name: 'poki-frame-fast' });
+      port.onMessage.addListener((msg) => {
+        if (!msg) return;
+        if (msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
+          handleTopFallbackInputPacket(msg.packet);
+        } else if (msg.type === 'TV_TELEMETRY_UPDATE' && msg.session) {
+          applyIncomingTelemetrySession(msg.session);
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        setTimeout(connectTopFallbackFastPort, 300);
+      });
+    } catch (_e) {}
+  })();
+
+  // --------------------------------------------------------------------------
   // Message Listener from background.js
   // --------------------------------------------------------------------------
-  chrome.runtime.onMessage.addListener((msg) => {
+  extApi.runtime.onMessage.addListener((msg) => {
     if (!msg || typeof msg !== 'object') return;
 
+    if (msg.type === 'INJECT_GAME_INPUT' && msg.packet) {
+      handleTopFallbackInputPacket(msg.packet);
+      return;
+    }
+
     if (msg.type === 'TV_TELEMETRY_UPDATE' && msg.session) {
-      sessionTelemetry = {
-        ...sessionTelemetry,
-        ...msg.session
-      };
-      if (sessionTelemetry.controllerConnected) {
-        hideDisconnectCountdownBanner();
-      }
-      renderPairingDock();
-      updateStagePill();
+      applyIncomingTelemetrySession(msg.session);
     }
 
     if (msg.type === 'DISCONNECT_COUNTDOWN') {
@@ -772,13 +963,13 @@
   // Boot & Register with Background Single-Tab Lock
   // --------------------------------------------------------------------------
   function bootForCurrentDom(attempt = 0) {
-    chrome.runtime.sendMessage(
+    extApi.runtime.sendMessage(
       {
         type: 'REGISTER_POKI_TAB',
         url: window.location.href
       },
       (res) => {
-        if (chrome.runtime.lastError || !res) {
+        if (extApi.runtime.lastError || !res) {
           // If background is still waking up, mount UI and retry registration with backoff
           if (initialIsStage) mountStageUI();
           else mountLobbyUI();

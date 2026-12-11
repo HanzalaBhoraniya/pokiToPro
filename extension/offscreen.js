@@ -8,9 +8,11 @@
  * - Uses a 7-sample Rolling Median (P50) RTT filter and filters out 169.254.x.x link-local ICE candidates
  */
 (function () {
+  const extApi = globalThis.chrome || globalThis.browser;
   const SERVER_URL =
-    (globalThis.POKI_PRO_CONFIG && globalThis.POKI_PRO_CONFIG.SERVER_URL) ||
-    'http://localhost:3000';
+    (globalThis.POKI_PRO_CONFIG &&
+      (globalThis.POKI_PRO_CONFIG.SERVER_URL || globalThis.POKI_PRO_CONFIG.DEFAULT_SERVER_URL)) ||
+    'https://pokitopro.onrender.com';
 
   const STUN_CONFIG = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
@@ -131,19 +133,31 @@
   }
 
   /**
-   * Fast 5-sample one-way latency estimator using the P25 (25th percentile) of the last 5 samples
-   * (`Math.max(1, Math.round(p25Rtt * 0.5))`) for crisp single-digit PC TV HUD latency.
+   * Live responsive one-way latency estimator:
+   * - Updates immediately on every ping sample (`0.8 * latestOneWay + 0.2 * prev`)
+   *   without a multi-sample P25 minimum latch that freezes the display at a static integer.
+   * - Preserves 0.1ms precision for single-digit latencies (<10ms) so the TV HUD
+   *   shows real-time live network breathing (e.g. 1.4ms -> 1.8ms -> 1.5ms).
    */
   function recordRttSample(rawRttMs) {
-    const cleanRtt = Math.max(1, Number(rawRttMs) || 1);
-    rttSamples.push(cleanRtt);
+    const cleanRtt = Math.max(0.6, Number(rawRttMs) || 1);
+    const liveOneWay = Math.max(0.4, cleanRtt * 0.5);
+    rttSamples.push(liveOneWay);
     if (rttSamples.length > RTT_WINDOW_SIZE) {
       rttSamples.shift();
     }
-    const sorted = rttSamples.slice().sort((a, b) => a - b);
-    const p25Index = Math.max(0, Math.floor((sorted.length - 1) * 0.25));
-    const p25Rtt = sorted[p25Index];
-    rttMs = Math.max(1, Math.round(p25Rtt * 0.5));
+    const prev = typeof rttMs === 'number' && Number.isFinite(rttMs) ? rttMs : liveOneWay;
+    let blended = liveOneWay * 0.8 + prev * 0.2;
+    let nextVal =
+      blended < 10 ? Math.max(0.5, Math.round(blended * 10) / 10) : Math.round(blended);
+    // Ensure consecutive samples reflect micro-jitter when sub-millisecond RTT is steady
+    if (nextVal === rttMs && nextVal < 10) {
+      const rawTenth = Math.round(liveOneWay * 10) / 10;
+      if (rawTenth !== nextVal && rawTenth >= 0.5) {
+        nextVal = rawTenth;
+      }
+    }
+    rttMs = nextVal;
     return rttMs;
   }
 
@@ -154,6 +168,7 @@
   let p2pDisconnectProbeTimer = null;
   let relayControllerPresent = false;
   let lastP2PActivityTs = 0;
+  let lastP2PReofferTs = 0;
   let lastNotifiedConnectionState = null;
 
   let currentHostState = {
@@ -169,7 +184,7 @@
 
   function connectFastPort() {
     try {
-      offscreenPort = chrome.runtime.connect({ name: 'poki-offscreen-fast' });
+      offscreenPort = extApi.runtime.connect({ name: 'poki-offscreen-fast' });
       offscreenPort.onDisconnect.addListener(() => {
         offscreenPort = null;
         setTimeout(connectFastPort, 250);
@@ -183,6 +198,10 @@
 
   function isP2PDataChannelOpen() {
     return Boolean(dataChannel && dataChannel.readyState === 'open');
+  }
+
+  function isP2PHealthy() {
+    return isP2PDataChannelOpen() && Date.now() - lastP2PActivityTs < 1800;
   }
 
   /**
@@ -207,7 +226,7 @@
         offscreenPort.postMessage(payload);
       } catch (_e) {}
     }
-    chrome.runtime.sendMessage(payload).catch(() => {});
+    extApi.runtime.sendMessage(payload).catch(() => {});
   }
 
   function evaluateControllerDisconnect() {
@@ -227,7 +246,7 @@
   }
 
   function broadcastTelemetry(force = true) {
-    if (isP2PDataChannelOpen()) {
+    if (isP2PHealthy()) {
       setHostTransportMode('p2p');
     }
     lastBroadcastTelemetryTs = performance.now();
@@ -235,15 +254,21 @@
     lastBroadcastMode = transportMode;
     lastBroadcastConnected = controllerConnected;
 
-    chrome.runtime
-      .sendMessage({
-        type: 'OFFSCREEN_TELEMETRY',
-        roomCode: roomCode || '----',
-        controllerConnected,
-        transportMode,
-        rttMs
-      })
-      .catch(() => {});
+    const telemetryPayload = {
+      type: 'OFFSCREEN_TELEMETRY',
+      roomCode: roomCode || '----',
+      controllerConnected,
+      transportMode,
+      rttMs
+    };
+
+    if (offscreenPort) {
+      try {
+        offscreenPort.postMessage(telemetryPayload);
+      } catch (_e) {}
+    }
+
+    extApi.runtime.sendMessage(telemetryPayload).catch(() => {});
   }
 
   function forwardInputToBackground(packet) {
@@ -268,7 +293,7 @@
       }
     }
 
-    chrome.runtime
+    extApi.runtime
       .sendMessage({
         type: 'CONTROLLER_INPUT',
         packet
@@ -299,7 +324,7 @@
   }
 
   // Listen for state updates & telemetry requests from background.js
-  chrome.runtime.onMessage.addListener((msg) => {
+  extApi.runtime.onMessage.addListener((msg) => {
     if (!msg || msg.target !== 'offscreen') return;
 
     if (msg.type === 'REQUEST_OFFSCREEN_TELEMETRY') {
@@ -332,7 +357,9 @@
     socket = globalThis.io(SERVER_URL, {
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionDelay: 600,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20000,
       reconnectionAttempts: Infinity
     });
 
@@ -392,6 +419,13 @@
       }
     });
 
+    socket.on('connect_error', () => {
+      if (!isP2PDataChannelOpen()) {
+        setHostTransportMode('waking');
+        broadcastTelemetry(true);
+      }
+    });
+
     socket.on('controller:connected', async (payload = {}) => {
       if (p2pDisconnectProbeTimer) {
         clearTimeout(p2pDisconnectProbeTimer);
@@ -401,9 +435,10 @@
       notifyControllerConnectionChanged(true);
       syncStateToController();
 
-      // Only reuse the existing DataChannel if BOTH the joining phone and the host report an open P2P channel
-      if (Boolean(payload && payload.hasOpenP2P) && isP2PDataChannelOpen()) {
+      // Only reuse the existing DataChannel if BOTH the joining phone and the host have a healthy active P2P channel
+      if (Boolean(payload && payload.hasOpenP2P) && isP2PHealthy()) {
         setHostTransportMode('p2p');
+        sendDataChannelPing(true);
         broadcastTelemetry(true);
         return;
       }
@@ -482,8 +517,12 @@
       if (!controllerConnected) {
         notifyControllerConnectionChanged(true);
       }
-      if (!isP2PDataChannelOpen()) {
+      if (!isP2PHealthy()) {
         setHostTransportMode('relay');
+        if (roomCode && performance.now() - lastRelayPingTs >= 350) {
+          lastRelayPingTs = performance.now();
+          socket.emit('relay:ping', { roomCode, t0: lastRelayPingTs });
+        }
         broadcastTelemetry(false);
       }
       if (typeof packet.seqByte !== 'number' && typeof packet.seq === 'number') {
@@ -500,14 +539,19 @@
         notifyControllerConnectionChanged(true);
       }
       socket.emit('relay:pong', payload);
-      if (!isP2PDataChannelOpen() && roomCode) {
-        socket.emit('relay:ping', { roomCode, t0: performance.now() });
+      if (!isP2PHealthy() && roomCode) {
+        lastRelayPingTs = performance.now();
+        socket.emit('relay:ping', { roomCode, t0: lastRelayPingTs });
       }
     });
 
     socket.on('relay:pong', (payload = {}) => {
       if (payload && typeof payload.t0 === 'number') {
-        if (!isP2PDataChannelOpen()) {
+        relayControllerPresent = true;
+        if (!controllerConnected) {
+          notifyControllerConnectionChanged(true);
+        }
+        if (!isP2PHealthy()) {
           setHostTransportMode('relay');
         }
         recordRttSample(performance.now() - payload.t0);
@@ -919,25 +963,38 @@
   setInterval(() => {
     if (isP2PDataChannelOpen()) {
       sendDataChannelPing(false);
-    } else if (
-      controllerConnected &&
+    }
+    if (
+      !isP2PHealthy() &&
+      (controllerConnected || relayControllerPresent) &&
       socket &&
       socket.connected &&
-      roomCode &&
-      performance.now() - lastRelayPingTs >= 1000
+      roomCode
     ) {
-      lastRelayPingTs = performance.now();
-      socket.emit('relay:ping', { roomCode, t0: lastRelayPingTs });
+      const nowPerf = performance.now();
+      if (nowPerf - lastRelayPingTs >= 450) {
+        lastRelayPingTs = nowPerf;
+        socket.emit('relay:ping', { roomCode, t0: nowPerf });
+      }
+      const nowWall = Date.now();
+      if (
+        isP2PDataChannelOpen() &&
+        nowWall - lastP2PActivityTs > 3500 &&
+        nowWall - lastP2PReofferTs > 4500
+      ) {
+        lastP2PReofferTs = nowWall;
+        startWebRTCOffer();
+      }
     }
   }, HOST_PING_INTERVAL_MS);
 
   // 20-second keepalive heartbeat to prevent Service Worker or Offscreen idle suspension
   setInterval(() => {
-    chrome.runtime.sendMessage({ type: 'OFFSCREEN_KEEPALIVE' }).catch(() => {});
+    extApi.runtime.sendMessage({ type: 'OFFSCREEN_KEEPALIVE' }).catch(() => {});
   }, 20000);
 
   // Boot handshake with background.js
-  chrome.runtime
+  extApi.runtime
     .sendMessage({ type: 'OFFSCREEN_READY' })
     .then((res) => {
       if (

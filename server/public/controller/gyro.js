@@ -24,6 +24,8 @@
       this.rawTiltDeg = 0;
       this.calibratedDeg = 0;
       this.laneNeutralOffsetDeg = 0;
+      this._needsInitialLaneCalibration = true;
+      this._lastStepTs = 0;
       this.activeSteerDir = null; // 'LEFT' | 'RIGHT' | null
       this.activeHeldKey = null;
       this.hasSensorEvents = false;
@@ -69,6 +71,8 @@
     }
 
     configure(gameConfig = {}) {
+      // Always release any active held steering key before switching modes
+      this._releaseActiveSteer();
       const cType = String(gameConfig.controllerType || '').toLowerCase();
       this.isRacerProfile = cType === 'gyro-racer';
       this._clearLaneStepTimer();
@@ -95,6 +99,8 @@
         this.maxSteerDeg = Number(gameConfig.maxSteerDeg) || 45;
         this.currentLane = 0;
         this.laneNeutralOffsetDeg = 0;
+        this._needsInitialLaneCalibration = true;
+        this._lastStepTs = 0;
         this.suppressLaneUntil = 0;
       } else if (this.isRacerProfile) {
         this.mode = 'landscape-wheel';
@@ -153,7 +159,13 @@
     resetLaneCenter() {
       this._clearLaneStepTimer();
       this.currentLane = 0;
-      this.laneNeutralOffsetDeg = this.rawTiltDeg || 0;
+      if (this.hasSensorEvents) {
+        this.laneNeutralOffsetDeg = Math.max(-35, Math.min(35, this.rawTiltDeg || 0));
+        this._needsInitialLaneCalibration = false;
+      } else {
+        this.laneNeutralOffsetDeg = 0;
+        this._needsInitialLaneCalibration = true;
+      }
       if (this.mode === 'portrait-lanes') {
         this.activeSteerDir = null;
         this.calibratedDeg = 0;
@@ -200,6 +212,8 @@
     start() {
       if (this.enabled) return;
       this.enabled = true;
+      this._needsInitialLaneCalibration = true;
+      this.currentLane = 0;
       this._lastAlpha = null;
       this._lastBeta = null;
       this._lastGamma = null;
@@ -215,11 +229,8 @@
       this._clearLaneStepTimer();
       window.removeEventListener('deviceorientation', this._boundHandleOrientation, true);
       window.removeEventListener('devicemotion', this._boundHandleMotion, true);
-      if (this.mode === 'landscape-wheel') {
-        this._releaseActiveSteer();
-      } else {
-        this.activeSteerDir = null;
-      }
+      this._releaseActiveSteer();
+      this.currentLane = 0;
       this.calibratedDeg = 0;
       this._lastAlpha = null;
       this._lastBeta = null;
@@ -235,6 +246,7 @@
       if (!this.enabled) return;
       this.rawTiltDeg = deg;
       this.laneNeutralOffsetDeg = 0;
+      this._needsInitialLaneCalibration = false;
       this._processTilt(deg);
     }
 
@@ -253,24 +265,56 @@
     }
 
     /**
-     * Extracts horizontal landscape roll in degrees [-90..+90]:
-     * - In landscape (angle === 90), tilting left/right maps to event.beta.
-     * - In inverted landscape (angle === -90 or 270), tilting left/right maps to -event.beta.
-     * - In portrait fallback (angle === 0), tilting left/right maps to event.gamma.
+     * Extracts horizontal roll in degrees [-90..+90] with zero Euler gimbal lock:
+     * 1. Folds W3C event.beta ([-180..+180]) across the ±90° vertical plane into [-90..+90]
+     *    (`foldedBeta = asin(sin(beta))`), so holding the phone vertical (90°) or past-vertical
+     *    (95°..135°) on a couch NEVER jumps to +170°/+180° and never clamps to +90° (RIGHT).
+     * 2. Uses physical gravity posture detection (`|foldedBeta|` vs `|gamma|`) so:
+     *    - When held physically sideways in Landscape even with OS Portrait Lock ON (`angle === 0`),
+     *      reads the horizontal roll axis (`foldedBeta`, with sign from `gamma <= 0 ? 1 : -1`)
+     *      instead of the +55° viewing pitch axis (`gamma`).
+     *    - When held physically upright in Portrait (`|foldedBeta| > 48 && |gamma| < 38`),
+     *      reads `gamma` instead of the +65° viewing pitch axis (`beta`).
      */
     _extractLandscapeRoll(event) {
       const angle = this._getScreenAngle();
-      const beta = Number(event.beta) || 0;
+      const rawBeta = Number(event.beta) || 0;
       const gamma = Number(event.gamma) || 0;
+
+      // Fold beta from [-180..+180] into [-90..+90] so past-vertical pitch (>90°) never flips to ±180°
+      let foldedBeta = rawBeta;
+      if (foldedBeta > 90) {
+        foldedBeta = 180 - foldedBeta;
+      } else if (foldedBeta < -90) {
+        foldedBeta = -180 - foldedBeta;
+      }
+
+      const absBeta = Math.abs(foldedBeta);
+      const absGamma = Math.abs(gamma);
+
+      // If the user is physically holding the phone upright in Portrait posture
+      // (long axis tilted >=48° toward face, short axis horizontal <38°), horizontal roll is gamma
+      if (absBeta > 48 && absGamma < 38) {
+        return gamma;
+      }
+
       if (angle === 90) {
-        return beta;
+        return foldedBeta;
       }
       if (angle === -90 || angle === 270) {
-        return -beta;
+        return -foldedBeta;
       }
-      if (window.innerWidth > window.innerHeight) {
-        return beta;
+
+      // When angle === 0 or 180 (e.g., OS Portrait Lock / Auto-Rotate OFF on the phone)
+      // check if the phone is physically held sideways in Landscape (|foldedBeta| < 42 and |gamma| is the viewing pitch)
+      if (absBeta < 42 && (absGamma > absBeta + 8 || window.innerWidth >= window.innerHeight)) {
+        // In W3C DeviceOrientation:
+        // - Standard 90° CCW landscape (top/earpiece in left hand): gamma < 0 -> roll = +foldedBeta
+        // - Inverted 90° CW landscape (top/earpiece in right hand): gamma > 0 -> roll = -foldedBeta
+        const landscapeSign = gamma <= 0 ? 1 : -1;
+        return landscapeSign * foldedBeta;
       }
+
       return gamma;
     }
 
@@ -391,48 +435,61 @@
       const normalizedDeg = this._normalizeAngle180(rawDeg);
 
       if (this.mode === 'portrait-lanes') {
+        // Auto-calibrate initial holding neutral offset on the first sensor reading
+        // so the user's natural grip angle always starts at 0° Center.
+        if (this._needsInitialLaneCalibration) {
+          this._needsInitialLaneCalibration = false;
+          if (Math.abs(normalizedDeg) <= 28) {
+            this.laneNeutralOffsetDeg = normalizedDeg;
+          } else {
+            this.laneNeutralOffsetDeg = 0;
+          }
+          this.currentLane = 0;
+        }
+
         const relativeDeg = this._normalizeAngle180(normalizedDeg - this.laneNeutralOffsetDeg);
         const maxLim = this.maxSteerDeg || 45;
         const clampedRoll = Math.max(-90, Math.min(90, relativeDeg));
         this.calibratedDeg = Math.max(-maxLim, Math.min(maxLim, clampedRoll));
 
-        const threshold = this.deadzoneDeg || 14;
-        let targetLane = 0;
-        if (clampedRoll <= -threshold) {
-          targetLane = -1;
-        } else if (clampedRoll >= threshold) {
-          targetLane = 1;
+        const enterThreshold = this.deadzoneDeg || 14;
+        // Hysteresis return-to-center zone (55% of enterThreshold) prevents boundary jitter
+        const neutralThreshold = Math.max(4, Math.round(enterThreshold * 0.55));
+        const now = performance.now();
+
+        if (now < this.suppressLaneUntil) {
+          this._emitVisualUpdate();
+          return;
         }
 
-        // Bug #26 fix: Never emit two back-to-back lane-step keystrokes in the same millisecond.
-        // Step one lane immediately, and if jumping across two lanes (-1 <-> +1), stagger the second
-        // key pulse by 65ms so the game loop registers both lane transitions cleanly.
-        if (targetLane !== this.currentLane && performance.now() >= this.suppressLaneUntil) {
-          this._clearLaneStepTimer();
-          const stepOnceToward = (desiredLane) => {
-            if (!this.enabled || this.mode !== 'portrait-lanes') return;
-            if (this.currentLane === desiredLane) return;
-            if (desiredLane > this.currentLane) {
-              this.currentLane += 1;
-              this.onSendKey({ type: 'key', key: this.rightKey });
-            } else {
-              this.currentLane -= 1;
-              this.onSendKey({ type: 'key', key: this.leftKey });
-            }
-            this.activeSteerDir =
-              this.currentLane === -1 ? 'LEFT' : this.currentLane === 1 ? 'RIGHT' : null;
-            this._emitVisualUpdate();
-
-            if (this.currentLane !== desiredLane) {
-              this._laneStepTimer = setTimeout(() => {
-                this._laneStepTimer = null;
-                stepOnceToward(desiredLane);
-              }, 65);
-            }
-          };
-
-          stepOnceToward(targetLane);
-          return;
+        // Hysteresis Tilt-Latch for Temple Run 2 ('portrait-lanes'):
+        // - Tilting Left (<= -enterThreshold) latches currentLane = -1 and sends ONE ArrowLeft pulse.
+        // - Tilting Right (>= +enterThreshold) latches currentLane = +1 and sends ONE ArrowRight pulse.
+        // - Returning the phone to normal position (|clampedRoll| <= neutralThreshold) resets
+        //   currentLane = 0 (CENTER) WITHOUT firing an opposite keystroke, so returning the phone
+        //   to normal position NEVER fires ArrowRight and can never desync or get stuck in Right!
+        if (clampedRoll <= -enterThreshold) {
+          if (this.currentLane !== -1 && now - this._lastStepTs >= 90) {
+            this._clearLaneStepTimer();
+            this.currentLane = -1;
+            this._lastStepTs = now;
+            this.activeSteerDir = 'LEFT';
+            this.onSendKey({ type: 'key', key: this.leftKey });
+          }
+        } else if (clampedRoll >= enterThreshold) {
+          if (this.currentLane !== 1 && now - this._lastStepTs >= 90) {
+            this._clearLaneStepTimer();
+            this.currentLane = 1;
+            this._lastStepTs = now;
+            this.activeSteerDir = 'RIGHT';
+            this.onSendKey({ type: 'key', key: this.rightKey });
+          }
+        } else if (Math.abs(clampedRoll) <= neutralThreshold) {
+          if (this.currentLane !== 0) {
+            this._clearLaneStepTimer();
+            this.currentLane = 0;
+            this.activeSteerDir = null;
+          }
         }
 
         this.activeSteerDir =
