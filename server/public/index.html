@@ -579,6 +579,17 @@
               const safeBadge = escapeHtml(badge);
               const coverMarkup = isUnderConstruction
                 ? `
+                  ${
+                    safeThumb
+                      ? `<img
+                          src="${safeThumb}"
+                          alt="${safeTitle}"
+                          referrerpolicy="no-referrer"
+                          style="opacity:0.42;filter:saturate(0.45) brightness(0.75)"
+                          onerror="this.style.display='none'"
+                        />`
+                      : ''
+                  }
                   <div class="game-tile-construction" aria-hidden="true">
                     <div class="game-tile-construction-icon">
                       <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">

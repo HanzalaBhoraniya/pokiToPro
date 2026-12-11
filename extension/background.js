@@ -527,15 +527,27 @@ function clearDisconnectGraceTimer(notifyTab = true) {
 function handleControllerConnectionChanged(connected) {
   const isConnected = Boolean(connected);
   hostSessionState.controllerConnected = isConnected;
+  if (!isConnected) {
+    hostSessionState.rttMs = null;
+    if (hostSessionState.transportMode === 'p2p' || hostSessionState.transportMode === 'relay') {
+      hostSessionState.transportMode = 'ready';
+    }
+  }
   persistSessionState();
 
   if (lockedTabId !== null) {
-    chrome.tabs
-      .sendMessage(lockedTabId, {
-        type: 'TV_TELEMETRY_UPDATE',
-        session: hostSessionState
-      })
-      .catch(() => {});
+    const payload = {
+      type: 'TV_TELEMETRY_UPDATE',
+      session: hostSessionState
+    };
+    for (const port of activeFramePorts) {
+      if (port._tabId === lockedTabId) {
+        try {
+          port.postMessage(payload);
+        } catch (_e) {}
+      }
+    }
+    extApi.tabs.sendMessage(lockedTabId, payload).catch(() => {});
   }
 
   // Cancel countdown immediately when controller reconnects
@@ -737,8 +749,9 @@ function handleOffscreenTelemetryMessage(msg) {
       roomCode: msg.roomCode || hostSessionState.roomCode,
       controllerConnected: nextConnected,
       transportMode: msg.transportMode || hostSessionState.transportMode,
-      rttMs:
-        typeof msg.rttMs === 'number'
+      rttMs: !nextConnected
+        ? null
+        : typeof msg.rttMs === 'number'
           ? msg.rttMs
           : msg.rttMs === null
             ? null

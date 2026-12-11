@@ -630,24 +630,37 @@
         const isUnderConstruction =
           game.underConstruction === true || game.status === 'under-construction';
         const safeTitle = escapeHtml(game.title);
-        const thumbSources = isUnderConstruction
-          ? { primary: '', fallback: '' }
-          : resolveGameThumbnailSources(game.thumbnail, game.slug || game.id);
+        const thumbSources = resolveGameThumbnailSources(game.thumbnail, game.slug || game.id);
         const safeThumb = escapeHtml(thumbSources.primary);
         const safeFallbackThumb = escapeHtml(thumbSources.fallback);
         const safeBadge = isUnderConstruction
           ? 'UNDER CONSTRUCTION'
           : escapeHtml(controllerBadgeLabel(game.controllerType));
 
+        const imgTag = safeThumb
+          ? `<img
+              class="p2p-card-art ${isUnderConstruction ? 'is-construction-art' : ''}"
+              src="${safeThumb}"
+              data-fallback-src="${safeFallbackThumb}"
+              alt="${safeTitle}"
+              referrerpolicy="no-referrer"
+            />`
+          : '';
+
         const artMarkup = isUnderConstruction
           ? `
+            <div class="p2p-card-fallback">
+              <div class="p2p-card-fallback-title">${safeTitle}</div>
+            </div>
+            ${imgTag}
             <div class="p2p-card-construction" aria-hidden="true">
               <div class="p2p-construction-stripes"></div>
               <div class="p2p-construction-emblem">
                 <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M29.4 12.2a7.5 7.5 0 0 0-9.6 9.6l-8.9 8.9a2.8 2.8 0 0 0 4 4l8.9-8.9a7.5 7.5 0 0 0 9.6-9.6l-3.8 3.8-3.9-1-1-3.9 4.7-2.9Z" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="rgba(245, 158, 11, 0.14)"/>
-                  <path d="M13.5 14.5L19 20M28 29l6.5 6.5" stroke="#F59E0B" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.65"/>
+                  <path d="M29.4 12.2a7.5 7.5 0 0 0-9.6 9.6l-8.9 8.9a2.8 2.8 0 0 0 4 4l8.9-8.9a7.5 7.5 0 0 0 9.6-9.6l-3.8 3.8-3.9-1-1-3.9 4.7-2.9Z" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="rgba(245, 158, 11, 0.16)"/>
+                  <path d="M13.5 14.5L19 20M28 29l6.5 6.5" stroke="#F59E0B" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.7"/>
                 </svg>
+                <span>UNDER CONSTRUCTION</span>
               </div>
             </div>
           `
@@ -655,17 +668,7 @@
             <div class="p2p-card-fallback">
               <div class="p2p-card-fallback-title">${safeTitle}</div>
             </div>
-            ${
-              safeThumb
-                ? `<img
-                    class="p2p-card-art"
-                    src="${safeThumb}"
-                    data-fallback-src="${safeFallbackThumb}"
-                    alt="${safeTitle}"
-                    referrerpolicy="no-referrer"
-                  />`
-                : ''
-            }
+            ${imgTag}
           `;
 
         return `
@@ -717,31 +720,31 @@
     const rootEl = document.getElementById('poki-pro-tv-root');
     if (!rootEl || !selectedCard) return;
 
-    // When focus returns to the top row (indices 0..3), scroll smoothly back to the top
-    // so the brand header and QR pairing dock stay framed cleanly.
-    if (selectedIndex < 4) {
-      rootEl.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
+    requestAnimationFrame(() => {
+      const cols = 4;
+      const currentRow = Math.floor(selectedIndex / cols);
+      const lastRow = Math.floor((Math.max(1, gamesCatalog.length) - 1) / cols);
 
-    const rootRect = rootEl.getBoundingClientRect();
-    const cardRect = selectedCard.getBoundingClientRect();
-    const topBuffer = 44;
-    const bottomBuffer = 96;
+      // Top row: keep the brand header & QR pairing dock framed cleanly at the top
+      if (currentRow === 0) {
+        rootEl.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
 
-    if (cardRect.bottom + bottomBuffer > rootRect.bottom) {
-      const delta = cardRect.bottom + bottomBuffer - rootRect.bottom;
-      rootEl.scrollTo({
-        top: rootEl.scrollTop + delta,
-        behavior: 'smooth'
-      });
-    } else if (cardRect.top - topBuffer < rootRect.top) {
-      const delta = rootRect.top - (cardRect.top - topBuffer);
-      rootEl.scrollTo({
-        top: Math.max(0, rootEl.scrollTop - delta),
-        behavior: 'smooth'
-      });
-    }
+      // Last row: scroll cleanly all the way down so the full row & bottom glow have generous breathing room
+      if (currentRow === lastRow) {
+        const maxScroll = Math.max(0, rootEl.scrollHeight - rootEl.clientHeight);
+        rootEl.scrollTo({ top: maxScroll, behavior: 'smooth' });
+        return;
+      }
+
+      // Middle rows: frame the focused card near the comfortable vertical center
+      const rootRect = rootEl.getBoundingClientRect();
+      const cardRect = selectedCard.getBoundingClientRect();
+      const desiredOffset = (rootRect.height - cardRect.height) * 0.45;
+      const targetTop = Math.max(0, rootEl.scrollTop + (cardRect.top - rootRect.top) - desiredOffset);
+      rootEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+    });
   }
 
   function updateGridSelection() {
@@ -848,8 +851,8 @@
     const pill = document.createElement('div');
     pill.id = 'poki-pro-stage-pill';
     pill.innerHTML = `
-      <span class="p2p-status-dot" style="background:#10B981;box-shadow:0 0 8px #10B981"></span>
-      <span id="poki-pro-stage-text">P2P • --ms</span>
+      <span class="p2p-status-dot" id="poki-pro-stage-dot" style="background:#71717A;box-shadow:none"></span>
+      <span id="poki-pro-stage-text">No Controller</span>
     `;
     mountTarget.appendChild(pill);
     updateStagePill();
@@ -864,18 +867,44 @@
       mountStageUI();
     }
     const pill = document.getElementById('poki-pro-stage-pill');
+    const dot = document.getElementById('poki-pro-stage-dot');
     const txt = document.getElementById('poki-pro-stage-text');
     if (!pill || !txt) return;
 
-    const ms = formatLiveLatencyMs(sessionTelemetry.rttMs);
-    if (sessionTelemetry.transportMode === 'relay') {
-      pill.style.borderColor = 'rgba(245, 158, 11, 0.45)';
-      pill.style.color = '#F59E0B';
-      txt.textContent = `Relay • ${ms}`;
-    } else {
+    if (!sessionTelemetry.controllerConnected) {
+      pill.style.borderColor = 'rgba(255, 255, 255, 0.16)';
+      pill.style.color = '#A1A1AA';
+      if (dot) {
+        dot.style.background = '#71717A';
+        dot.style.boxShadow = 'none';
+      }
+      txt.textContent = 'No Controller';
+    } else if (sessionTelemetry.transportMode === 'p2p') {
+      const ms = formatLiveLatencyMs(sessionTelemetry.rttMs);
       pill.style.borderColor = 'rgba(16, 185, 129, 0.45)';
       pill.style.color = '#10B981';
+      if (dot) {
+        dot.style.background = '#10B981';
+        dot.style.boxShadow = '0 0 8px #10B981';
+      }
       txt.textContent = `P2P • ${ms}`;
+    } else if (sessionTelemetry.transportMode === 'relay') {
+      const ms = formatLiveLatencyMs(sessionTelemetry.rttMs);
+      pill.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+      pill.style.color = '#F59E0B';
+      if (dot) {
+        dot.style.background = '#F59E0B';
+        dot.style.boxShadow = '0 0 8px #F59E0B';
+      }
+      txt.textContent = `Relay • ${ms}`;
+    } else {
+      pill.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+      pill.style.color = '#F59E0B';
+      if (dot) {
+        dot.style.background = '#F59E0B';
+        dot.style.boxShadow = '0 0 8px #F59E0B';
+      }
+      txt.textContent = 'Connecting...';
     }
 
     pill.classList.remove('is-faded');
