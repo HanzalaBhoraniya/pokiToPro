@@ -68,8 +68,9 @@ npm run package:ext
 ### 3. Automated GitHub Releases
 
 This repository includes `.github/workflows/release-extension.yml`, which automatically builds and attaches `dist/poki-to-pro-extension.zip` to the latest GitHub Release:
-- **One-Click Publish:** Open the **Actions** tab → **Release Poki to Pro Extension** → **Run workflow**, enter a version tag (default `v1.0.0`), and click **Run workflow**.
-- **Tag Publish:** Push any version tag matching `v*` (e.g., `git tag v1.0.0 && git push origin v1.0.0`).
+- **Auto-Release on Push:** Every commit pushed to `main` automatically builds and publishes a new versioned release (`v1.0.<run_number>`) marked as **Latest**.
+- **One-Click Publish:** Open the **Actions** tab → **Release Poki to Pro Extension** → **Run workflow** (leave the tag blank to auto-version, or enter a custom tag like `v1.1.0`).
+- **Tag Publish:** Push any version tag matching `v*` (e.g., `git tag v1.1.0 && git push origin v1.1.0`).
 
 ### 4. Production Server Deployment (Render)
 

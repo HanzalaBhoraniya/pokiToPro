@@ -2,15 +2,16 @@
  * Poki to Pro — Extension Configuration
  * Shared across Service Worker (background.js), Offscreen Document (offscreen.js),
  * and Top-Frame Content Script (content-top.js).
+ * Wrapped in an IIFE to avoid top-level lexical const collisions during importScripts().
  */
-const DEFAULT_SERVER_URL = 'https://pokitopro.onrender.com';
+(function (root) {
+  const serverUrl = 'https://pokitopro.onrender.com';
+  const config = {
+    DEFAULT_SERVER_URL: serverUrl,
+    SERVER_URL: serverUrl
+  };
 
-const POKI_PRO_CONFIG = {
-  DEFAULT_SERVER_URL,
-  SERVER_URL: DEFAULT_SERVER_URL
-};
-
-if (typeof globalThis !== 'undefined') {
-  globalThis.DEFAULT_SERVER_URL = DEFAULT_SERVER_URL;
-  globalThis.POKI_PRO_CONFIG = POKI_PRO_CONFIG;
-}
+  if (root) {
+    root.POKI_PRO_CONFIG = config;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : self);

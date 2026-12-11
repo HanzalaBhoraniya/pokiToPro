@@ -2,14 +2,16 @@ name: Release Poki to Pro Extension
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release version tag (e.g., v1.0.0)'
-        required: true
-        default: 'v1.0.0'
+        description: 'Optional custom version tag (leave blank to auto-version)'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -29,6 +31,20 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Resolve release version tag
+        id: version
+        run: |
+          if [ -n "${{ inputs.tag_name }}" ]; then
+            TAG="${{ inputs.tag_name }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            BASE_VER="$(node -e 'const m = require("./extension/manifest.json"); const p = String(m.version || "1.0.0").split("."); console.log(`${p[0] || 1}.${p[1] || 0}`);')"
+            TAG="v${BASE_VER}.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG}"
+
       - name: Package & validate extension archive
         run: |
           npm run package:ext
@@ -47,13 +63,14 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
-          name: "Poki to Pro ${{ inputs.tag_name || github.ref_name }}"
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: "Poki to Pro ${{ steps.version.outputs.tag_name }}"
           files: dist/poki-to-pro-extension.zip
           overwrite_files: true
+          prerelease: false
           make_latest: true
           body: |
-            ## Poki to Pro — Smart TV Console Extension (${{ inputs.tag_name || github.ref_name }})
+            ## Poki to Pro — Smart TV Console Extension (${{ steps.version.outputs.tag_name }})
 
             Turn `https://poki.com` into a couch-play Smart TV gaming console controlled by your smartphone over ultra-low-latency **WebRTC P2P** with automatic **WebSocket Relay** fallback.
 
