@@ -553,17 +553,38 @@
       .replace(/'/g, '&#39;');
   }
 
-  function resolveGameThumbnailUrl(rawThumbnail) {
+  function resolveGameThumbnailSources(rawThumbnail, gameSlug) {
+    const serverBase = SERVER_URL.replace(/\/+$/, '');
     const thumb = String(rawThumbnail || '').trim();
-    if (!thumb) return '';
-    if (thumb.startsWith('/assets/')) {
+    const assetMatch = thumb.match(/\/?(assets\/games\/[^?#\s]+)/i);
+    if (assetMatch && assetMatch[1]) {
+      const relPath = assetMatch[1];
+      let localUrl = '';
       try {
-        return extApi.runtime.getURL(thumb.replace(/^\//, ''));
-      } catch (_e) {
-        return thumb;
-      }
+        localUrl = extApi.runtime.getURL(relPath);
+      } catch (_e) {}
+      const remoteUrl = `${serverBase}/${relPath}`;
+      return {
+        primary: localUrl || remoteUrl,
+        fallback: localUrl ? remoteUrl : ''
+      };
     }
-    return thumb;
+    if (thumb) {
+      return { primary: thumb, fallback: '' };
+    }
+    if (gameSlug) {
+      const relPath = `assets/games/${gameSlug}.png`;
+      let localUrl = '';
+      try {
+        localUrl = extApi.runtime.getURL(relPath);
+      } catch (_e) {}
+      const remoteUrl = `${serverBase}/${relPath}`;
+      return {
+        primary: localUrl || remoteUrl,
+        fallback: localUrl ? remoteUrl : ''
+      };
+    }
+    return { primary: '', fallback: '' };
   }
 
   let lobbyToastTimer = null;
@@ -609,10 +630,11 @@
         const isUnderConstruction =
           game.underConstruction === true || game.status === 'under-construction';
         const safeTitle = escapeHtml(game.title);
-        const resolvedThumb = isUnderConstruction
-          ? ''
-          : resolveGameThumbnailUrl(game.thumbnail);
-        const safeThumb = escapeHtml(resolvedThumb);
+        const thumbSources = isUnderConstruction
+          ? { primary: '', fallback: '' }
+          : resolveGameThumbnailSources(game.thumbnail, game.slug || game.id);
+        const safeThumb = escapeHtml(thumbSources.primary);
+        const safeFallbackThumb = escapeHtml(thumbSources.fallback);
         const safeBadge = isUnderConstruction
           ? 'UNDER CONSTRUCTION'
           : escapeHtml(controllerBadgeLabel(game.controllerType));
@@ -638,6 +660,7 @@
                 ? `<img
                     class="p2p-card-art"
                     src="${safeThumb}"
+                    data-fallback-src="${safeFallbackThumb}"
                     alt="${safeTitle}"
                     referrerpolicy="no-referrer"
                   />`
@@ -664,10 +687,17 @@
       })
       .join('');
 
-    // Hide broken external images cleanly so the Obsidian/Cyan/Violet fallback card shines through
+    // If local chrome-extension:// asset fails for any reason, automatically retry the Render HTTPS URL
+    // before falling back to the Obsidian/Cyan gradient tile.
     const imgs = gridEl.querySelectorAll('.p2p-card-art');
     imgs.forEach((img) => {
       img.addEventListener('error', () => {
+        const fallbackSrc = img.getAttribute('data-fallback-src') || '';
+        if (fallbackSrc && img.getAttribute('data-fallback-tried') !== '1') {
+          img.setAttribute('data-fallback-tried', '1');
+          img.src = fallbackSrc;
+          return;
+        }
         img.style.display = 'none';
       });
     });
@@ -683,17 +713,53 @@
     });
   }
 
+  function scrollSelectedCardIntoView(selectedCard) {
+    const rootEl = document.getElementById('poki-pro-tv-root');
+    if (!rootEl || !selectedCard) return;
+
+    // When focus returns to the top row (indices 0..3), scroll smoothly back to the top
+    // so the brand header and QR pairing dock stay framed cleanly.
+    if (selectedIndex < 4) {
+      rootEl.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const rootRect = rootEl.getBoundingClientRect();
+    const cardRect = selectedCard.getBoundingClientRect();
+    const topBuffer = 44;
+    const bottomBuffer = 96;
+
+    if (cardRect.bottom + bottomBuffer > rootRect.bottom) {
+      const delta = cardRect.bottom + bottomBuffer - rootRect.bottom;
+      rootEl.scrollTo({
+        top: rootEl.scrollTop + delta,
+        behavior: 'smooth'
+      });
+    } else if (cardRect.top - topBuffer < rootRect.top) {
+      const delta = rootRect.top - (cardRect.top - topBuffer);
+      rootEl.scrollTo({
+        top: Math.max(0, rootEl.scrollTop - delta),
+        behavior: 'smooth'
+      });
+    }
+  }
+
   function updateGridSelection() {
     const gridEl = document.getElementById('p2p-couch-grid');
     if (!gridEl) return;
     const cards = gridEl.querySelectorAll('.p2p-game-card');
+    let activeCard = null;
     cards.forEach((card, idx) => {
       if (idx === selectedIndex) {
         card.classList.add('is-selected');
+        activeCard = card;
       } else {
         card.classList.remove('is-selected');
       }
     });
+    if (activeCard) {
+      scrollSelectedCardIntoView(activeCard);
+    }
   }
 
   function handleLobbyNavigation(action) {
@@ -718,8 +784,10 @@
       selectedIndex = (selectedIndex - 1 + total) % total;
       updateGridSelection();
     } else if (act === 'DOWN') {
-      if (selectedIndex + cols < total) {
-        selectedIndex += cols;
+      const currentRow = Math.floor(selectedIndex / cols);
+      const lastRow = Math.floor((total - 1) / cols);
+      if (currentRow < lastRow) {
+        selectedIndex = Math.min(total - 1, selectedIndex + cols);
         updateGridSelection();
       }
     } else if (act === 'UP') {

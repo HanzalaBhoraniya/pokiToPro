@@ -40,7 +40,7 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.9)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.95)) !important;
 }
 
-/* Main 10-Foot Smart TV Launcher Root */
+/* Main 10-Foot Smart TV Launcher Root (Smoothly Scrollable) */
 #poki-pro-tv-root {
   position: fixed;
   inset: 0;
@@ -50,18 +50,40 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   background-color: #09090B;
   background-image: radial-gradient(
     circle at 50% 0%,
-    rgba(124, 58, 237, 0.14) 0%,
-    rgba(9, 9, 11, 0) 65%
+    rgba(124, 58, 237, 0.16) 0%,
+    rgba(9, 9, 11, 0) 60%
   );
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   color: #FAFAFA;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: 42px 56px 40px;
+  justify-content: flex-start;
+  align-items: center;
+  padding: 36px 52px 104px;
   box-sizing: border-box;
   user-select: none;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+#poki-pro-tv-root::-webkit-scrollbar {
+  width: 6px;
+}
+
+#poki-pro-tv-root::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#poki-pro-tv-root::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+#poki-pro-tv-root::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 229, 255, 0.45);
 }
 
 #poki-pro-tv-root * {
@@ -74,6 +96,9 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   align-items: flex-start;
   justify-content: space-between;
   width: 100%;
+  max-width: 1260px;
+  margin: 0 auto 44px;
+  flex-shrink: 0;
   z-index: 5;
 }
 
@@ -219,42 +244,46 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
    4-Column Couch Game Grid
    -------------------------------------------------------------------------- */
 .p2p-grid-section {
-  flex: 1;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
-  max-width: 1480px;
+  max-width: 1260px;
   margin: 0 auto;
+  padding-bottom: 24px;
 }
 
 .p2p-couch-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 26px;
+  gap: 22px;
   width: 100%;
+  padding: 8px 4px 16px;
 }
 
 .p2p-game-card {
   position: relative;
   aspect-ratio: 16 / 10;
-  border-radius: 16px;
+  border-radius: 14px;
   background: #131318;
   border: 1.5px solid rgba(255, 255, 255, 0.08);
   overflow: hidden;
   cursor: pointer;
   transform: scale(1);
+  scroll-margin-top: 32px;
+  scroll-margin-bottom: 96px;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
               border-color 180ms ease,
               box-shadow 180ms ease;
 }
 
 .p2p-game-card.is-selected {
-  transform: scale(1.06);
+  transform: scale(1.05);
   border: 2.5px solid #00E5FF;
   box-shadow:
-    0 0 28px rgba(0, 229, 255, 0.45),
-    0 20px 44px rgba(0, 0, 0, 0.8);
+    0 0 26px rgba(0, 229, 255, 0.45),
+    0 18px 38px rgba(0, 0, 0, 0.8);
   z-index: 3;
 }
 
@@ -271,13 +300,13 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 18px;
   text-align: center;
 }
 
 .p2p-card-fallback-title {
   font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #00E5FF;
@@ -301,30 +330,30 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   z-index: 2;
   background: linear-gradient(
     180deg,
-    rgba(9, 9, 11, 0.05) 0%,
-    rgba(9, 9, 11, 0.45) 55%,
-    rgba(9, 9, 11, 0.92) 100%
+    rgba(9, 9, 11, 0.02) 0%,
+    rgba(9, 9, 11, 0.28) 58%,
+    rgba(9, 9, 11, 0.9) 100%
   );
 }
 
 .p2p-card-footer {
   position: absolute;
-  left: 16px;
-  right: 14px;
-  bottom: 14px;
+  left: 14px;
+  right: 12px;
+  bottom: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   z-index: 2;
 }
 
 .p2p-card-title {
   font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   color: #FFFFFF;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -450,13 +479,18 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   flex-shrink: 0;
 }
 
-/* One-Click TV Fullscreen & Audio Unlock Gate */
+/* One-Click TV Fullscreen & Audio Unlock Gate (Floating Bottom Pill) */
 .p2p-unlock-gate {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  z-index: 6;
+  width: auto;
+  z-index: 20;
+  pointer-events: auto;
 }
 
 .p2p-unlock-pill {

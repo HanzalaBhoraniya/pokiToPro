@@ -60,6 +60,26 @@ app.get('/games.json', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     const raw = fs.readFileSync(gamesJsonPath, 'utf-8');
+    const origin = req.get('origin') || '';
+    const host = req.get('x-forwarded-host') || req.get('host') || '';
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+
+    // If requested cross-origin (e.g. from https://poki.com), expand relative /assets/... paths
+    // to absolute server URLs so images resolve reliably even on un-reloaded extensions.
+    if (origin && host && !origin.includes(host)) {
+      const games = JSON.parse(raw).map((g) => {
+        if (g && typeof g.thumbnail === 'string' && g.thumbnail.startsWith('/assets/')) {
+          return {
+            ...g,
+            thumbnail: `${proto}://${host}${g.thumbnail}`
+          };
+        }
+        return g;
+      });
+      res.json(games);
+      return;
+    }
+
     res.send(raw);
   } catch (err) {
     console.error('[Server] Error reading games.json:', err);
