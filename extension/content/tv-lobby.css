@@ -344,6 +344,112 @@ html[data-poki-pro-mode="lobby"] body > *:not(#poki-pro-tv-root):not(#p2p-virtua
   flex-shrink: 0;
 }
 
+.p2p-card-badge.is-construction {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #F59E0B;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
+}
+
+.p2p-game-card.is-under-construction {
+  border-color: rgba(245, 158, 11, 0.34);
+}
+
+.p2p-game-card.is-under-construction.is-selected {
+  border-color: #F59E0B;
+  box-shadow:
+    0 0 28px rgba(245, 158, 11, 0.42),
+    0 20px 44px rgba(0, 0, 0, 0.82);
+}
+
+.p2p-card-construction {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(245, 158, 11, 0.2) 0%, rgba(19, 19, 24, 0.94) 68%),
+    linear-gradient(135deg, #111116 0%, #17151C 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.p2p-construction-stripes {
+  position: absolute;
+  inset: -24px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(245, 158, 11, 0.07) 0px,
+    rgba(245, 158, 11, 0.07) 12px,
+    transparent 12px,
+    transparent 26px
+  );
+  pointer-events: none;
+}
+
+.p2p-construction-emblem {
+  position: relative;
+  z-index: 2;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 24px;
+  border-radius: 16px;
+  background: rgba(11, 11, 15, 0.85);
+  border: 1.5px solid rgba(245, 158, 11, 0.5);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.65),
+    0 0 24px rgba(245, 158, 11, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.p2p-construction-emblem svg {
+  width: 34px;
+  height: 34px;
+}
+
+/* Non-intrusive TV Lobby Notification Toast */
+#p2p-lobby-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  transform: translate(-50%, 16px);
+  z-index: 2147483647;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 22px;
+  border-radius: 14px;
+  background: rgba(19, 19, 24, 0.95);
+  border: 1.5px solid rgba(245, 158, 11, 0.65);
+  color: #FEF3C7;
+  font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.78),
+    0 0 28px rgba(245, 158, 11, 0.24);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#p2p-lobby-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.p2p-toast-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
 /* One-Click TV Fullscreen & Audio Unlock Gate */
 .p2p-unlock-gate {
   display: flex;

@@ -67,7 +67,8 @@
     {
       "resources": [
         "data/fallback-games.json",
-        "config.js"
+        "config.js",
+        "assets/games/*"
       ],
       "matches": [
         "https://poki.com/*",

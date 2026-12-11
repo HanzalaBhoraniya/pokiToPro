@@ -88,6 +88,28 @@ if (!/https:\/\/[a-zA-Z0-9.-]+/.test(rawConfig) || /http:\/\/localhost/.test(raw
   fail('extension/config.js must use an https:// production URL and must not reference http://localhost.');
 }
 
+// Validate local game thumbnail assets declared in extension/data/fallback-games.json
+const fallbackGamesPath = path.join(EXT_DIR, 'data', 'fallback-games.json');
+let bundledGameThumbsCount = 0;
+if (fs.existsSync(fallbackGamesPath)) {
+  let fallbackGames = [];
+  try {
+    fallbackGames = JSON.parse(fs.readFileSync(fallbackGamesPath, 'utf8'));
+  } catch (err) {
+    fail(`Invalid JSON in extension/data/fallback-games.json: ${err.message}`);
+  }
+  for (const g of fallbackGames) {
+    if (g && typeof g.thumbnail === 'string' && g.thumbnail.startsWith('/assets/games/')) {
+      const relAsset = g.thumbnail.replace(/^\//, '');
+      const fullAssetPath = path.join(EXT_DIR, relAsset);
+      if (!fs.existsSync(fullAssetPath)) {
+        fail(`Missing bundled game thumbnail on disk: extension/${relAsset}`);
+      }
+      bundledGameThumbsCount += 1;
+    }
+  }
+}
+
 // ----------------------------------------------------------------------------
 // 2. Collect extension files (excluding .DS_Store, Thumbs.db, .git*, *.map)
 // ----------------------------------------------------------------------------
@@ -239,6 +261,7 @@ console.log('-------------------------------------------------------------------
 console.log('\x1b[32m✓ Poki to Pro — Store Extension Package Validated & Built\x1b[0m');
 console.log(`  • Manifest Version : MV${manifest.manifest_version} (${manifest.name} v${manifest.version})`);
 console.log(`  • Production Server: ${rawConfig.match(/https:\/\/[a-zA-Z0-9.-]+/)[0]}`);
+console.log(`  • Bundled Covers   : ${bundledGameThumbsCount} game thumbnails (extension/assets/games/*)`);
 console.log(`  • Packaged Files   : ${files.length} files (manifest.json at archive root)`);
 console.log(`  • Output Archive   : dist/poki-to-pro-extension.zip (${sizeKb} KB / ${zipBuffer.length} bytes)`);
 console.log('  • Ready to upload to Microsoft Edge Partner Center & Chrome Web Store!');

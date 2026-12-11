@@ -22,7 +22,7 @@
       "action": "Space"
     },
     "category": "Endless Runner",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/81a05226-4d7c-41a6-a7c5-086104741289.png"
+    "thumbnail": "/assets/games/subway-surfers.png"
   },
   {
     "id": "tunnel-rush",
@@ -47,7 +47,7 @@
       "boost": "Space"
     },
     "category": "3D Reflex Racer",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/cac2d1f4-8e65-4309-a6d8-e60d814f6644.png"
+    "thumbnail": "/assets/games/tunnel-rush.png"
   },
   {
     "id": "temple-run-2",
@@ -74,7 +74,7 @@
       "action": "Space"
     },
     "category": "Endless Runner",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/b5c8b617f65be7cc4d56dd3657590ae7.png"
+    "thumbnail": "/assets/games/temple-run-2.png"
   },
   {
     "id": "crossy-road",
@@ -98,32 +98,7 @@
       "action": "Space"
     },
     "category": "Arcade Hopper",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/76fc1b000203faf71b77a75b10022142.png"
-  },
-  {
-    "id": "tomb-of-the-mask",
-    "slug": "tomb-of-the-mask",
-    "title": "Tomb of the Mask",
-    "url": "https://poki.com/en/g/tomb-of-the-mask",
-    "controllerType": "swipe-4way",
-    "swipeThresholdPx": 24,
-    "doubleTapKey": "Space",
-    "leftDockLabel": "PLAY / TAP",
-    "rightDockLabel": "FREEZE / B",
-    "menuHint": "TAP PLAY • SWIPE WALL TO WALL",
-    "startTap": {
-      "x": 0.50,
-      "y": 0.75
-    },
-    "keys": {
-      "up": "ArrowUp",
-      "down": "ArrowDown",
-      "left": "ArrowLeft",
-      "right": "ArrowRight",
-      "action": "Space"
-    },
-    "category": "Retro Labyrinth",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/e4653f2f-9464-4899-9431-24417173b3a0.png"
+    "thumbnail": "/assets/games/crossy-road.png"
   },
   {
     "id": "stickman-hook",
@@ -148,7 +123,7 @@
       "action": "Space"
     },
     "category": "Physics Action",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/99e090d154caf30f3625df7e456d5984.png"
+    "thumbnail": "/assets/games/stickman-hook.png"
   },
   {
     "id": "jetpack-joyride",
@@ -173,7 +148,7 @@
       "action": "Space"
     },
     "category": "Arcade Action",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/d2b5da31e11a0836062371981e062103.png"
+    "thumbnail": "/assets/games/jetpack-joyride.png"
   },
   {
     "id": "neon-challenge-legends",
@@ -198,7 +173,7 @@
       "action": "Space"
     },
     "category": "Rhythm Platformer",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/neon-challenge-legends.png"
+    "thumbnail": "/assets/games/neon-challenge-legends.png"
   },
   {
     "id": "mr-racer",
@@ -223,7 +198,7 @@
       "action": "Enter"
     },
     "category": "Highway Arcade Racer",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/mr-racer-car-racing.png"
+    "thumbnail": "/assets/games/mr-racer.png"
   },
   {
     "id": "dinosaur-game",
@@ -243,7 +218,7 @@
       "action": "Space"
     },
     "category": "Endless Runner",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/dinosaur-game.png"
+    "thumbnail": "/assets/games/dinosaur-game.png"
   },
   {
     "id": "level-devil",
@@ -267,7 +242,7 @@
       "action": "Space"
     },
     "category": "Troll Platformer",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/level-devil.png"
+    "thumbnail": "/assets/games/level-devil.png"
   },
   {
     "id": "blockheads",
@@ -275,6 +250,8 @@
     "title": "Blockheads",
     "url": "https://poki.com/en/g/blockheads",
     "controllerType": "fps-claw",
+    "underConstruction": true,
+    "status": "under-construction",
     "menuHint": "SWITCH TO TRACKPAD TO CLICK PLAY • CLAW FIRE + GYRO AIM IN MATCH",
     "startTap": {
       "x": 0.44,
@@ -289,6 +266,6 @@
       "reload": "r"
     },
     "category": "Tactical FPS Shooter",
-    "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/quality=78,width=600,height=600,fit=cover,f=auto/blockheads.png"
+    "thumbnail": ""
   }
 ]

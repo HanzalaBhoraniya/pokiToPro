@@ -346,24 +346,32 @@
 
   async function loadGamesCatalog() {
     // 1. Instant 0ms fallback-games.json bundled in extension
+    let bundledCatalog = [];
     try {
       const localUrl = extApi.runtime.getURL('data/fallback-games.json');
       const res = await fetch(localUrl);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
+          bundledCatalog = data;
           gamesCatalog = data;
           renderGameGrid();
         }
       }
     } catch (_e) {}
 
-    // 2. Check extApi.storage.local cache
+    // 2. Check extApi.storage.local cache (ignore stale pre-v1.1 caches that still include tomb-of-the-mask)
     try {
       const stored = await extApi.storage.local.get(['cachedGames']);
-      if (Array.isArray(stored.cachedGames) && stored.cachedGames.length > 0) {
+      if (
+        Array.isArray(stored.cachedGames) &&
+        stored.cachedGames.length > 0 &&
+        !stored.cachedGames.some((g) => g && g.id === 'tomb-of-the-mask')
+      ) {
         gamesCatalog = stored.cachedGames;
         renderGameGrid();
+      } else if (bundledCatalog.length > 0) {
+        extApi.storage.local.set({ cachedGames: bundledCatalog });
       }
     } catch (_e) {}
 
@@ -372,7 +380,11 @@
       const liveRes = await fetch(`${SERVER_URL}/games.json`, { cache: 'no-store' });
       if (liveRes.ok) {
         const liveData = await liveRes.json();
-        if (Array.isArray(liveData) && liveData.length > 0) {
+        if (
+          Array.isArray(liveData) &&
+          liveData.length > 0 &&
+          !liveData.some((g) => g && g.id === 'tomb-of-the-mask')
+        ) {
           gamesCatalog = liveData;
           extApi.storage.local.set({ cachedGames: liveData });
           renderGameGrid();
@@ -541,6 +553,47 @@
       .replace(/'/g, '&#39;');
   }
 
+  function resolveGameThumbnailUrl(rawThumbnail) {
+    const thumb = String(rawThumbnail || '').trim();
+    if (!thumb) return '';
+    if (thumb.startsWith('/assets/')) {
+      try {
+        return extApi.runtime.getURL(thumb.replace(/^\//, ''));
+      } catch (_e) {
+        return thumb;
+      }
+    }
+    return thumb;
+  }
+
+  let lobbyToastTimer = null;
+
+  function showLobbyToast(message) {
+    const root = document.getElementById('poki-pro-tv-root') || document.body;
+    if (!root) return;
+    let toast = document.getElementById('p2p-lobby-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'p2p-lobby-toast';
+      toast.setAttribute('role', 'status');
+      toast.setAttribute('aria-live', 'polite');
+      root.appendChild(toast);
+    }
+    toast.innerHTML = `
+      <svg class="p2p-toast-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M12 3L2.8 19.5A1.5 1.5 0 0 0 4.1 21.75H19.9A1.5 1.5 0 0 0 21.2 19.5L12 3Z" stroke="#F59E0B" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M12 9.5V13.75" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="12" cy="17.25" r="1.15" fill="#F59E0B"/>
+      </svg>
+      <span>${escapeHtml(message)}</span>
+    `;
+    toast.classList.add('is-visible');
+    if (lobbyToastTimer) clearTimeout(lobbyToastTimer);
+    lobbyToastTimer = setTimeout(() => {
+      toast.classList.remove('is-visible');
+    }, 3400);
+  }
+
   function renderGameGrid() {
     const gridEl = document.getElementById('p2p-couch-grid');
     if (!gridEl) return;
@@ -553,30 +606,58 @@
     gridEl.innerHTML = gamesCatalog
       .map((game, index) => {
         const isSelected = index === selectedIndex;
+        const isUnderConstruction =
+          game.underConstruction === true || game.status === 'under-construction';
         const safeTitle = escapeHtml(game.title);
-        const safeThumb = escapeHtml(game.thumbnail);
-        const safeBadge = escapeHtml(controllerBadgeLabel(game.controllerType));
-        return `
-          <article
-            class="p2p-game-card ${isSelected ? 'is-selected' : ''}"
-            data-index="${index}"
-            role="button"
-            tabindex="0"
-            aria-label="${safeTitle}"
-          >
+        const resolvedThumb = isUnderConstruction
+          ? ''
+          : resolveGameThumbnailUrl(game.thumbnail);
+        const safeThumb = escapeHtml(resolvedThumb);
+        const safeBadge = isUnderConstruction
+          ? 'UNDER CONSTRUCTION'
+          : escapeHtml(controllerBadgeLabel(game.controllerType));
+
+        const artMarkup = isUnderConstruction
+          ? `
+            <div class="p2p-card-construction" aria-hidden="true">
+              <div class="p2p-construction-stripes"></div>
+              <div class="p2p-construction-emblem">
+                <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M29.4 12.2a7.5 7.5 0 0 0-9.6 9.6l-8.9 8.9a2.8 2.8 0 0 0 4 4l8.9-8.9a7.5 7.5 0 0 0 9.6-9.6l-3.8 3.8-3.9-1-1-3.9 4.7-2.9Z" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="rgba(245, 158, 11, 0.14)"/>
+                  <path d="M13.5 14.5L19 20M28 29l6.5 6.5" stroke="#F59E0B" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.65"/>
+                </svg>
+              </div>
+            </div>
+          `
+          : `
             <div class="p2p-card-fallback">
               <div class="p2p-card-fallback-title">${safeTitle}</div>
             </div>
-            <img
-              class="p2p-card-art"
-              src="${safeThumb}"
-              alt="${safeTitle}"
-              referrerpolicy="no-referrer"
-            />
+            ${
+              safeThumb
+                ? `<img
+                    class="p2p-card-art"
+                    src="${safeThumb}"
+                    alt="${safeTitle}"
+                    referrerpolicy="no-referrer"
+                  />`
+                : ''
+            }
+          `;
+
+        return `
+          <article
+            class="p2p-game-card ${isSelected ? 'is-selected' : ''} ${isUnderConstruction ? 'is-under-construction' : ''}"
+            data-index="${index}"
+            role="button"
+            tabindex="0"
+            aria-label="${safeTitle}${isUnderConstruction ? ' (Under Construction)' : ''}"
+          >
+            ${artMarkup}
             <div class="p2p-card-scrim"></div>
             <div class="p2p-card-footer" style="z-index:3">
               <span class="p2p-card-title">${safeTitle}</span>
-              <span class="p2p-card-badge">${safeBadge}</span>
+              <span class="p2p-card-badge ${isUnderConstruction ? 'is-construction' : ''}">${safeBadge}</span>
             </div>
           </article>
         `;
@@ -654,6 +735,12 @@
   function launchSelectedGame() {
     const game = gamesCatalog[selectedIndex];
     if (!game) return;
+    if (game.underConstruction === true || game.status === 'under-construction') {
+      showLobbyToast(
+        `${game.title || 'This game'} is currently under construction — coming in a future update!`
+      );
+      return;
+    }
     extApi.runtime.sendMessage({
       type: 'LAUNCH_GAME',
       game

@@ -866,6 +866,10 @@ extApi.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'LAUNCH_GAME') {
     initReadyPromise.then(async () => {
       const game = msg.game;
+      if (game && (game.underConstruction === true || game.status === 'under-construction')) {
+        sendResponse({ ok: false, reason: 'UNDER_CONSTRUCTION' });
+        return;
+      }
       const targetTabId = lockedTabId || (sender.tab && sender.tab.id);
       if (game && game.url && targetTabId) {
         clearDisconnectGraceTimer(false);
@@ -878,7 +882,7 @@ extApi.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           game
         });
         await ensureWindowFullscreen(targetTabId);
-        await chrome.tabs.update(targetTabId, { url: game.url });
+        await extApi.tabs.update(targetTabId, { url: game.url });
       }
       sendResponse({ ok: true });
     });
